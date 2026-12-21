@@ -315,7 +315,7 @@
 	};
 	
 	enum class XY2D_GPUALLOC_TYPE {
-		VERTEX, UNIFORM, STAGING, SWAPCHAIN, ATTACHEMENT, STORAGE
+		VERTEX, UNIFORM, STAGING, SWAPCHAIN, ATTACHMENT, STORAGE
 	};
 	
 	struct xy2d_gpualloc {
@@ -527,7 +527,7 @@
 	enum class XY2D_PIPELINESTAGES : VkPipelineStageFlags2 {
 		TRANSFER = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
 		COMPUTE  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-		REMDER   = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+		RENDER   = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
 		PRESENT  = VK_PIPELINE_STAGE_2_NONE,
 	};
 	
@@ -645,7 +645,7 @@
 			VkDescriptorImageInfo imageDescriptor = { .sampler = uniforms[binding]->sampler, .imageView = uniforms[binding]->view, .imageLayout = static_cast<VkImageLayout>(uniforms[binding]->layout) };
 			
 			VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::ATTACHEMENT) descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::ATTACHMENT) descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::STORAGE) descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 			
 			VkWriteDescriptorSet writeDescriptorSet = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .pBufferInfo = &bufferDescriptor, .pImageInfo = &imageDescriptor, .dstBinding = static_cast<uint32_t>(binding), .descriptorType = descriptorType, .descriptorCount = 1U };
@@ -654,7 +654,7 @@
 	}
 	
 	void xy2d_render_begin(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> imageTargets, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::REMDER, XY2D_ACCESSSTAGES::RENDER, imageTargets, XY2D_GPUALLOC_LAYOUT::GENERAL);
+		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::RENDER, XY2D_ACCESSSTAGES::RENDER, imageTargets, XY2D_GPUALLOC_LAYOUT::GENERAL);
 		
 		if (xywh[0] == 0U && xywh[1] == 0U && xywh[2] == 0U && xywh[3] == 0U)
 			xywh = { 0U, 0U, imageTargets[0]->length.width, imageTargets[0]->length.height };
@@ -896,11 +896,11 @@
 	void xy2d_renderpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> imageTargets, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> drawCalls, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
 		std::vector<xy2d_gpualloc*> imageBarriers;
 		for(xy2d_gpualloc* un : uniforms)
-			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHEMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
+			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
 				imageBarriers.push_back(un);
 		
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::REMDER, XY2D_ACCESSSTAGES::RENDER, imageBarriers);
+		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::RENDER, XY2D_ACCESSSTAGES::RENDER, imageBarriers);
 		xy2d_render_begin(cmdbuffer, pipeline, imageTargets, xywh, renderState);
 		xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
 		xy2d_render_bind_vertex_buffer(cmdbuffer, pipeline.vertexBuffer);
@@ -915,7 +915,7 @@
 		size_t stagingOffset = 0;
 		for(xy2d_transfer tr : transferCalls) {
 			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHEMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
+			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
 				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
 			} else {
 				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
@@ -927,7 +927,7 @@
 	void xy2d_computepass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> dispatches) {
 		std::vector<xy2d_gpualloc*> imageBarriers;
 		for(xy2d_gpualloc* un : uniforms)
-			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHEMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
+			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
 				imageBarriers.push_back(un);
 		
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
