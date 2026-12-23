@@ -94,10 +94,7 @@
 	#define VKIMPORT_EXTFN(FN) FN##XY2D = (PFN_##FN)vkGetInstanceProcAddr(instance, #FN); \
 		if (FN##XY2D == VK_NULL_HANDLE) return VK_ERROR_FEATURE_NOT_PRESENT;
 	
-	VkResult xy2d_device_render_callbacks(VkInstance instance) {
-		VK_EXTFN_LIST(VKIMPORT_EXTFN)
-		return VK_SUCCESS;
-	}
+	VkResult xy2d_device_render_callbacks(VkInstance instance) { VK_EXTFN_LIST(VKIMPORT_EXTFN) return VK_SUCCESS; }
 	
 	#undef VKIMPORT_EXTFN
 	
@@ -558,7 +555,7 @@
 		glm::vec2 origin = { 0.0f, 0.0f };
 	};
 	
-	xy2d_camera xy2d_camera_orthographic(glm::vec2 dimensions, glm::vec2 position, glm::vec2 scale, glm::vec2 origin, glm::float32 theta = 0.0, glm::float32 znear = 1.0, glm::float32 zfar = -1.0) {
+	xy2d_camera xy2d_camera_orthographic(glm::vec2 dimensions, glm::vec2 position = glm::vec2(1.0, 1.0), glm::vec2 scale = glm::vec2(1.0, 1.0), glm::vec2 origin = glm::vec2(0.0, 0.0), glm::float32 theta = 0.0, glm::float32 znear = 1.0, glm::float32 zfar = -1.0) {
 		glm::mat4 prj = glm::ortho(0.0f, dimensions.x, 0.0f, dimensions.y, znear, zfar);
 		glm::vec4 xrot = glm::vec4(glm::cos(theta), -glm::sin(theta), 0.0, 0.0);
 		glm::vec4 yrot = glm::vec4(glm::sin(theta), glm::cos(theta), 0.0, 0.0);
@@ -758,6 +755,7 @@
 	struct xy2d_renderer {
 		xy2d_device* vkdevice = VK_NULL_HANDLE;
 		xy2d_invoker<xy2d_cmdbuffer&, xy2d_gpualloc&> renderEvent = {};
+		xy2d_invoker<VkExtent2D> resizeEvent = {};
 		xy2d_invoker<> hotReloadEvent = {};
 		
 		std::vector<VkCommandBuffer> commandBuffers = std::vector<VkCommandBuffer>(XY2D_CMDBUFFER_COUNT);
@@ -820,6 +818,8 @@
 		xy2d_enumerate(newSwapImages, vkGetSwapchainImagesKHR, renderer.vkdevice->logical, renderer.swapChain);
 		for(uint32_t i = 0; i < renderer.swapChainImages.size(); i++)
 			renderer.swapChainImages[i] = xy2d_gpualloc_create(*renderer.vkdevice, XY2D_GPUALLOC_TYPE::SWAPCHAIN, { swapChainExtent.width, swapChainExtent.height }, VK_FALSE, renderer.presentFormat.format, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, newSwapImages[i]);
+		
+		xy2d_invoker_invoke<VkExtent2D>(renderer.resizeEvent, { swapChainExtent.width, swapChainExtent.height });
 		
 		if (renderer.swapChainAcquired != VK_NULL_HANDLE) vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainAcquired, VK_NULL_HANDLE);
 		VkFenceCreateInfo unsignaledFenceCreateInfo = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = static_cast<VkFenceCreateFlags>(VK_FALSE) };
@@ -970,7 +970,6 @@
 	xy2d_sprite& xy2d_sprite_color(xy2d_sprite& sprite, glm::uint32 col) { sprite.color = col; return sprite; }
 	xy2d_sprite& xy2d_sprite_depth(xy2d_sprite& sprite, glm::float32 dpt) { sprite.depth = dpt; return sprite; }
 	size_t xy2d_sprite_sizeof() { return sizeof(xy2d_sprite::vertices); }
-	
 	glm::vec4 xy2d_sprite_uvcoords(glm::vec4 xywh, glm::vec2 textsize) {
 		return glm::vec4(xywh.x, xywh.y, xywh.x + xywh.z, xywh.y + xywh.w) / glm::vec4(textsize.x, textsize.y, textsize.x, textsize.y);
 	}
@@ -995,6 +994,7 @@
 	}
 	
 	xy2d_sprite xy2d_sprite_create(glm::vec4 xywh, glm::vec4 uv_xywh = {0.0, 0.0, 1.0, 1.0}, glm::vec2 xyscale = {1.0, 1.0}, glm::vec2 xyorigin = {0.0, 0.0}, glm::float32 theta = 0.0f, glm::float32 depth = 0.0f, glm::uint32 color = 0xFFFFFFFFU) {
-		return { .xywh = xywh, .uv_xywh = uv_xywh, .xyscale = xyscale, .xyorigin = xyorigin, .theta = theta, .depth = depth, .color = color };
+		xy2d_sprite newSprite = { .xywh = xywh, .uv_xywh = uv_xywh, .xyscale = xyscale, .xyorigin = xyorigin, .theta = theta, .depth = depth, .color = color };
+		return xy2d_sprite_update(newSprite);
 	}
 #endif
