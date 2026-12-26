@@ -1,5 +1,5 @@
 # xy2d_vulkan
-Monolithic \< 1,000 LOC header for the [XY2D VULKAN](https://github.com/Yaazarai/XY2D-VULKAN) library: 72f1629. The original repository exists as a milestone archive.
+Monolithic \< 9,000 LOC header for the [XY2D VULKAN](https://github.com/Yaazarai/XY2D-VULKAN) library: 72f1629. The original repository exists as a milestone archive.
 
 ## TL;DR
 Serialized 2D Vulkan Renderer. This renderer is simple and doesn't focus on multi-threaded command buffer rendering and just provides a basic interface for multi-pass rendering to a single managed command buffer with automated synchronization. The goal of this project is to implement a simple and complete serialized but Frame-in-Flight compliant 2D renderer with the ability to query the GPU for rendering timestamps--for accurate in-app GPU profiling (which isn't provided by most simple game engines, Raylib, SDL, GameMaker, etc.).
