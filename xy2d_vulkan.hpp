@@ -206,10 +206,10 @@
 	
 	void xy2d_device_destroy(xy2d_device& vkdevice) {
 		if (vkdevice.allocator != VK_NULL_HANDLE) vmaDestroyAllocator(vkdevice.allocator);
-		if (vkdevice.logical != VK_NULL_HANDLE) vkDestroyDevice(vkdevice.logical, VK_NULL_HANDLE);
-		if (vkdevice.surface != VK_NULL_HANDLE) vkDestroySurfaceKHR(vkdevice.instance, vkdevice.surface, VK_NULL_HANDLE);
-		if (vkdevice.debugger != VK_NULL_HANDLE) xy2d_debugger_destroy(vkdevice.instance, vkdevice.debugger, VK_NULL_HANDLE);
-		if (vkdevice.instance != VK_NULL_HANDLE) vkDestroyInstance(vkdevice.instance, VK_NULL_HANDLE);
+		vkDestroyDevice(vkdevice.logical, VK_NULL_HANDLE);
+		vkDestroySurfaceKHR(vkdevice.instance, vkdevice.surface, VK_NULL_HANDLE);
+		xy2d_debugger_destroy(vkdevice.instance, vkdevice.debugger, VK_NULL_HANDLE);
+		vkDestroyInstance(vkdevice.instance, VK_NULL_HANDLE);
 	}
 	
 	VkResult xy2d_device_instance(xy2d_device& vkdevice) {
@@ -328,55 +328,46 @@
 			if (gpualloc.memory != VK_NULL_HANDLE) vmaDestroyBuffer(gpualloc.vkdevice->allocator, gpualloc.buffer, gpualloc.memory);
 		} else {
 			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN && gpualloc.image != VK_NULL_HANDLE) vmaDestroyImage(gpualloc.vkdevice->allocator, gpualloc.image, gpualloc.memory);
-			if (gpualloc.sampler != VK_NULL_HANDLE) vkDestroySampler(gpualloc.vkdevice->logical, gpualloc.sampler, VK_NULL_HANDLE);
-			if (gpualloc.view != VK_NULL_HANDLE) vkDestroyImageView(gpualloc.vkdevice->logical, gpualloc.view, VK_NULL_HANDLE);
-		}
-	}
-	
-	VkResult xy2d_gpualloc_allocate(xy2d_gpualloc& gpualloc) {
-		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
-			VmaAllocationCreateFlags flags = 0x00000000U;
-			VkBufferUsageFlags usage = 0x00000000U;
-			
-			if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX) usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-			if (gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM) usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-			if (gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
-				usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-				flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-			}
-			
-			VkBufferCreateInfo bufCreateInfo = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = gpualloc.length.width, .usage = usage };
-			VmaAllocationCreateInfo allocCreateInfo { .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = flags };
-			return gpualloc.initialized = vmaCreateBuffer(gpualloc.vkdevice->allocator, &bufCreateInfo, &allocCreateInfo, &gpualloc.buffer, &gpualloc.memory, &gpualloc.description);
-		} else {
-			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN) {
-				VkImageUsageFlags storage = (gpualloc.type == XY2D_GPUALLOC_TYPE::STORAGE)? VK_IMAGE_USAGE_STORAGE_BIT : 0;
-				VkImageCreateInfo imageCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .mipLevels = 1U, .arrayLayers = 1U, .imageType = VK_IMAGE_TYPE_2D, .tiling = VK_IMAGE_TILING_OPTIMAL, .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | storage };
-				imageCreateInfo.extent = { .width = gpualloc.length.width, .height = gpualloc.length.height, 1U };
-				imageCreateInfo.initialLayout = static_cast<VkImageLayout>(gpualloc.layout);
-				imageCreateInfo.format = gpualloc.rgbaFormat;
-				
-				VmaAllocationCreateInfo imageMemoryCreateInfo = { .priority = 1.0f, .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT };
-				VkResult result = vmaCreateImage(gpualloc.vkdevice->allocator, &imageCreateInfo, &imageMemoryCreateInfo, &gpualloc.image, &gpualloc.memory, VK_NULL_HANDLE);
-				if (result != VK_SUCCESS) return result;
-			}
-			
-			VkSamplerMipmapMode samplerFilter = (gpualloc.lerpFilter)? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-			VkFilter filter = (gpualloc.lerpFilter)? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-			VkSamplerCreateInfo imageSamplerInfo = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter, .anisotropyEnable = VK_FALSE, .compareOp = VK_COMPARE_OP_ALWAYS, .compareEnable = VK_TRUE, .borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .unnormalizedCoordinates = VK_FALSE, .mipmapMode = samplerFilter, .minLod = 0.0f, .maxLod = VK_LOD_CLAMP_NONE };
-			imageSamplerInfo.addressModeU = imageSamplerInfo.addressModeV = imageSamplerInfo.addressModeW = gpualloc.addressMode;
-			VkResult result = vkCreateSampler(gpualloc.vkdevice->logical, &imageSamplerInfo, VK_NULL_HANDLE, &gpualloc.sampler);
-			if (result != VK_SUCCESS) return result;
-			
-			VkImageViewCreateInfo imageViewCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .viewType = VK_IMAGE_VIEW_TYPE_2D, .image = gpualloc.image, .format = gpualloc.rgbaFormat, .components = { VK_COMPONENT_SWIZZLE_IDENTITY }, .subresourceRange = { .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1, .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT } };
-			return gpualloc.initialized = vkCreateImageView(gpualloc.vkdevice->logical, &imageViewCreateInfo, VK_NULL_HANDLE, &gpualloc.view);
+			vkDestroySampler(gpualloc.vkdevice->logical, gpualloc.sampler, VK_NULL_HANDLE);
+			vkDestroyImageView(gpualloc.vkdevice->logical, gpualloc.view, VK_NULL_HANDLE);
 		}
 	}
 	
 	xy2d_gpualloc xy2d_gpualloc_create(xy2d_device& vkdevice, XY2D_GPUALLOC_TYPE allocType, VkExtent2D length, VkBool32 lerpFilter = false, VkFormat rgbaFormat = VK_FORMAT_R16G16B16A16_UNORM, VkSamplerAddressMode addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VkImage imageSource = VK_NULL_HANDLE) {
-		xy2d_gpualloc allocation = { .vkdevice = &vkdevice, .type = allocType, .length = length, .rgbaFormat = rgbaFormat, .addressMode = addressMode, .lerpFilter = lerpFilter, .image = imageSource };
-		xy2d_gpualloc_allocate(allocation);
-		return allocation;
+		xy2d_gpualloc gpualloc = { .vkdevice = &vkdevice, .type = allocType, .length = length, .rgbaFormat = rgbaFormat, .addressMode = addressMode, .lerpFilter = lerpFilter, .image = imageSource };
+		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
+			VmaAllocationCreateFlags flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+			VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+			
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX) { usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; flags = 0x00000000U; }
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM) { usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; flags = 0x00000000U; }
+			
+			VkBufferCreateInfo bufCreateInfo = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = gpualloc.length.width, .usage = usage };
+			VmaAllocationCreateInfo allocCreateInfo { .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = flags };
+			gpualloc.initialized = vmaCreateBuffer(gpualloc.vkdevice->allocator, &bufCreateInfo, &allocCreateInfo, &gpualloc.buffer, &gpualloc.memory, &gpualloc.description);
+		} else {
+			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN) {
+				VkImageCreateInfo imageCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .tiling = VK_IMAGE_TILING_OPTIMAL, .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_STORAGE_BIT, .mipLevels = 1U, .arrayLayers = 1U };
+				imageCreateInfo.extent = { .width = gpualloc.length.width, .height = gpualloc.length.height, .depth = 1U };
+				imageCreateInfo.initialLayout = static_cast<VkImageLayout>(gpualloc.layout);
+				imageCreateInfo.format = gpualloc.rgbaFormat;
+				
+				VmaAllocationCreateInfo imageMemoryCreateInfo = { .priority = 1.0f, .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT };
+				gpualloc.initialized = vmaCreateImage(gpualloc.vkdevice->allocator, &imageCreateInfo, &imageMemoryCreateInfo, &gpualloc.image, &gpualloc.memory, VK_NULL_HANDLE);
+			}
+			
+			VkSamplerMipmapMode samplerFilter = (gpualloc.lerpFilter)? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+			VkFilter filter = (gpualloc.lerpFilter)? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+			VkSamplerCreateInfo imageSamplerInfo = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .anisotropyEnable = VK_FALSE, .compareOp = VK_COMPARE_OP_ALWAYS, .compareEnable = VK_TRUE, .borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, .unnormalizedCoordinates = VK_FALSE, .minLod = 0.0f, .maxLod = VK_LOD_CLAMP_NONE };
+			imageSamplerInfo.magFilter = imageSamplerInfo.minFilter = filter;
+			imageSamplerInfo.mipmapMode = samplerFilter;
+			imageSamplerInfo.addressModeU = imageSamplerInfo.addressModeV = imageSamplerInfo.addressModeW = gpualloc.addressMode;
+			vkCreateSampler(gpualloc.vkdevice->logical, &imageSamplerInfo, VK_NULL_HANDLE, &gpualloc.sampler);
+			
+			VkImageViewCreateInfo imageViewCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .viewType = VK_IMAGE_VIEW_TYPE_2D, .image = gpualloc.image, .format = gpualloc.rgbaFormat, .components = { VK_COMPONENT_SWIZZLE_IDENTITY }, .subresourceRange = { .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1, .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT } };
+			gpualloc.initialized = vkCreateImageView(gpualloc.vkdevice->logical, &imageViewCreateInfo, VK_NULL_HANDLE, &gpualloc.view);
+		}
+		return gpualloc;
 	}
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -425,11 +416,11 @@
 	
 	void xy2d_shaderpipe_destroy(xy2d_shaderpipe& shaderpipe) {
 		for(VkShaderEXT shaderObject : shaderpipe.bojects) vkDestroyShaderEXTXY2D(shaderpipe.vkdevice->logical, shaderObject, VK_NULL_HANDLE);
-		if (shaderpipe.descriptorLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(shaderpipe.vkdevice->logical, shaderpipe.descriptorLayout, VK_NULL_HANDLE);
-		if (shaderpipe.pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(shaderpipe.vkdevice->logical, shaderpipe.pipelineLayout, VK_NULL_HANDLE);
-		if (shaderpipe.stagingBuffer.buffer != VK_NULL_HANDLE) xy2d_gpualloc_destroy(shaderpipe.stagingBuffer);
-		if (shaderpipe.vertexBuffer.buffer != VK_NULL_HANDLE) xy2d_gpualloc_destroy(shaderpipe.vertexBuffer);
-		if (shaderpipe.uniformBuffer.buffer != VK_NULL_HANDLE) xy2d_gpualloc_destroy(shaderpipe.uniformBuffer);
+		vkDestroyDescriptorSetLayout(shaderpipe.vkdevice->logical, shaderpipe.descriptorLayout, VK_NULL_HANDLE);
+		vkDestroyPipelineLayout(shaderpipe.vkdevice->logical, shaderpipe.pipelineLayout, VK_NULL_HANDLE);
+		xy2d_gpualloc_destroy(shaderpipe.stagingBuffer);
+		xy2d_gpualloc_destroy(shaderpipe.vertexBuffer);
+		xy2d_gpualloc_destroy(shaderpipe.uniformBuffer);
 	}
 	
 	xy2d_shaderpipe xy2d_shaderpipe_create(xy2d_device& vkdevice, std::vector<xy2d_shader> shaders, uint32_t stageBufferSize = 0U, uint32_t vertexBufferSize = 0U, uint32_t uniformBufferSize = 0U) {
@@ -544,35 +535,20 @@
 		std::vector<VkImageMemoryBarrier2> imageMemoryBarriers;
 		
 		for(xy2d_gpualloc* image : imageTargets) {
-			VkImageMemoryBarrier2 imageBarrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
-			imageBarrier.srcAccessMask = static_cast<VkAccessFlags2>(cmdbuffer.currentAccessFlags);
+			VkImageMemoryBarrier2 imageBarrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .subresourceRange = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1 } };
+			imageBarrier.srcAccessMask = (image->layout != XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR)? cmdbuffer.currentAccessFlags : VK_ACCESS_2_NONE;
+			imageBarrier.srcStageMask = (image->layout != XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR)? cmdbuffer.currentStageFlags : VK_PIPELINE_STAGE_2_NONE;
 			imageBarrier.dstAccessMask = static_cast<VkAccessFlags2>(destinationAccessFlags);
-			imageBarrier.srcStageMask = static_cast<VkPipelineStageFlags2>(cmdbuffer.currentStageFlags);
 			imageBarrier.dstStageMask = static_cast<VkPipelineStageFlags2>(destinationStage);
-			imageBarrier.subresourceRange = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1, };
-			imageBarrier.image = image->image;
 			imageBarrier.oldLayout = static_cast<VkImageLayout>(image->layout);
 			imageBarrier.newLayout = static_cast<VkImageLayout>(imageLayout);
-			
-			if (image->layout == XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR) {
-				imageBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-				imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
-			}
+			imageBarrier.image = image->image;
 			image->layout = imageLayout;
 			imageMemoryBarriers.push_back(imageBarrier);
 		}
 		
-		VkMemoryBarrier2 memoryBarrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-		memoryBarrier.srcStageMask = static_cast<VkPipelineStageFlags2>(cmdbuffer.currentStageFlags);
-		memoryBarrier.dstStageMask = static_cast<VkPipelineStageFlags2>(destinationStage);
-		memoryBarrier.srcAccessMask = static_cast<VkAccessFlags2>(cmdbuffer.currentAccessFlags);
-		memoryBarrier.dstAccessMask = static_cast<VkAccessFlags2>(destinationAccessFlags);
-		
-		VkDependencyInfo dependencyInfo = { .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-		dependencyInfo.memoryBarrierCount = 1U;
-		dependencyInfo.pMemoryBarriers = &memoryBarrier;
-		dependencyInfo.imageMemoryBarrierCount = imageMemoryBarriers.size();
-		dependencyInfo.pImageMemoryBarriers = imageMemoryBarriers.data();
+		VkMemoryBarrier2 memoryBarrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = cmdbuffer.currentStageFlags, .srcAccessMask = cmdbuffer.currentAccessFlags, .dstStageMask = static_cast<VkPipelineStageFlags2>(destinationStage), .dstAccessMask = static_cast<VkAccessFlags2>(destinationAccessFlags) };
+		VkDependencyInfo dependencyInfo = { .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1U, .pMemoryBarriers = &memoryBarrier, .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()), .pImageMemoryBarriers = imageMemoryBarriers.data() };
 		vkCmdPipelineBarrier2(cmdbuffer.cmdbuffer, &dependencyInfo);
 		
 		cmdbuffer.currentAccessFlags = static_cast<VkAccessFlags2>(destinationAccessFlags);
@@ -590,6 +566,7 @@
 			VkDescriptorBufferInfo bufferDescriptor = { .buffer = uniforms[binding]->buffer, .offset = 0U, .range = VK_WHOLE_SIZE };
 			VkDescriptorImageInfo imageDescriptor = { .sampler = uniforms[binding]->sampler, .imageView = uniforms[binding]->view, .imageLayout = static_cast<VkImageLayout>(uniforms[binding]->layout) };
 			VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			
 			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::ATTACHMENT) descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::STORAGE) descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 			
@@ -729,11 +706,11 @@
 	void xy2d_renderer_destroy(xy2d_renderer& renderer) {
 		std::for_each(renderer.swapChainImages.begin(), renderer.swapChainImages.end(), [&](xy2d_gpualloc swapImage) { xy2d_gpualloc_destroy(swapImage); });
 		std::for_each(renderer.swapChainPresented.begin(), renderer.swapChainPresented.end(), [&](VkSemaphore semaphore) { vkDestroySemaphore(renderer.vkdevice->logical, semaphore, VK_NULL_HANDLE); });
-		if (renderer.swapChainAcquired != VK_NULL_HANDLE) vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainAcquired, VK_NULL_HANDLE);
-		if (renderer.swapChainFinished != VK_NULL_HANDLE) vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainFinished, VK_NULL_HANDLE);
-		if (renderer.timestampQueryPool != VK_NULL_HANDLE) vkDestroyQueryPool(renderer.vkdevice->logical, renderer.timestampQueryPool, VK_NULL_HANDLE);
-		if (renderer.commandPool != VK_NULL_HANDLE) vkDestroyCommandPool(renderer.vkdevice->logical, renderer.commandPool, VK_NULL_HANDLE);
-		if (renderer.swapChain != VK_NULL_HANDLE) vkDestroySwapchainKHR(renderer.vkdevice->logical, renderer.swapChain, VK_NULL_HANDLE);
+		vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainAcquired, VK_NULL_HANDLE);
+		vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainFinished, VK_NULL_HANDLE);
+		vkDestroyQueryPool(renderer.vkdevice->logical, renderer.timestampQueryPool, VK_NULL_HANDLE);
+		vkDestroyCommandPool(renderer.vkdevice->logical, renderer.commandPool, VK_NULL_HANDLE);
+		vkDestroySwapchainKHR(renderer.vkdevice->logical, renderer.swapChain, VK_NULL_HANDLE);
 	}
 	
 	VkResult xy2d_renderer_swapchain(xy2d_renderer& renderer) {
@@ -750,7 +727,7 @@
 		uint32_t height = std::clamp(xy2d_window_get_height(), renderer.capabilities.minImageExtent.height, renderer.capabilities.maxImageExtent.height);
 		if (width <= 0 || height <= 0) return VK_ERROR_OUT_OF_DATE_KHR;
 		
-		VkSwapchainCreateInfoKHR swapChainCreateInfo = { .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .imageArrayLayers = 1, .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode =  VK_PRESENT_MODE_FIFO_KHR, .clipped = VK_TRUE };
+		VkSwapchainCreateInfoKHR swapChainCreateInfo = { .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .presentMode =  VK_PRESENT_MODE_FIFO_KHR, .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .imageArrayLayers = 1, .clipped = VK_TRUE };
 		swapChainCreateInfo.surface = renderer.vkdevice->surface;
 		swapChainCreateInfo.minImageCount = XY2D_BUFFERED_IMAGES;
 		swapChainCreateInfo.imageExtent = { width, height };
@@ -790,13 +767,11 @@
 			vkResetCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex], 0U);
 			VkCommandBufferBeginInfo commandBufferBeginInfo = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT };
 			vkBeginCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex], &commandBufferBeginInfo);
-				
 				xy2d_cmdbuffer cmdbuffer = { .vkdevice = renderer.vkdevice, .cmdbuffer = renderer.commandBuffers[renderer.swapChainAcquiredIndex], .timestampQueryPool = renderer.timestampQueryPool };
 				xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 				xy2d_invoker_invoke<xy2d_cmdbuffer&, xy2d_gpualloc&>(renderer.renderEvent, cmdbuffer, renderer.swapChainImages[renderer.swapChainAcquiredIndex]);
 				xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::PRESENT, XY2D_ACCESSSTAGES::PRESENT, { &renderer.swapChainImages[renderer.swapChainAcquiredIndex] }, XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR);
 				xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-				
 			vkEndCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex]);
 		vkWaitForFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished, VK_TRUE, UINT64_MAX);
 		vkResetFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished);
@@ -899,57 +874,51 @@
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	struct xy2d_sprite {
-		xy2d_vertex vertices[6] = {
-			{ glm::vec2(0.0, 0.0), glm::vec2(0.0, 0.0), glm::uint32(0xFFFFFFFFU) },
-			{ glm::vec2(1.0, 0.0), glm::vec2(1.0, 0.0), glm::uint32(0xFFFFFFFFU) },
-			{ glm::vec2(1.0, 1.0), glm::vec2(1.0, 1.0), glm::uint32(0xFFFFFFFFU) },
-			{ glm::vec2(0.0, 0.0), glm::vec2(0.0, 0.0), glm::uint32(0xFFFFFFFFU) },
-			{ glm::vec2(1.0, 1.0), glm::vec2(1.0, 1.0), glm::uint32(0xFFFFFFFFU) },
-			{ glm::vec2(0.0, 1.0), glm::vec2(0.0, 1.0), glm::uint32(0xFFFFFFFFU) },
-		};
-		
 		glm::int32_t batchIndex = -1.0;
-		glm::vec4 xywh = glm::vec4(0.0, 0.0, 1.0, 1.0);
-		glm::vec4 uv_xywh = glm::vec4(0.0, 0.0, 1.0, 1.0);
-		glm::vec2 xyscale = glm::vec2(1.0, 1.0);
-		glm::vec2 xyorigin = glm::vec2(0.0, 0.0);
+		glm::vec2 uvPosition = glm::vec2(0.0, 0.0);
+		glm::vec2 uvSize = glm::vec2(1.0, 1.0);
+		glm::vec2 xyPosition = glm::vec2(0.0, 0.0);
+		glm::vec2 xySize = glm::vec2(1.0, 1.0);
+		glm::vec2 xyScale = glm::vec2(1.0, 1.0);
+		glm::vec2 xyOrigin = glm::vec2(0.0, 0.0);
 		glm::float32 theta = 0.0;
 		glm::float32 depth = 0.0;
 		glm::uint32 color = 0xFFFFFFFFU;
+		
+		xy2d_vertex vertices[6] = {
+			{ glm::vec2(0.0, 0.0), glm::vec2(0.0, 0.0), glm::uint32(color) },
+			{ glm::vec2(1.0, 0.0), glm::vec2(1.0, 0.0), glm::uint32(color) },
+			{ glm::vec2(1.0, 1.0), glm::vec2(1.0, 1.0), glm::uint32(color) },
+			{ glm::vec2(0.0, 0.0), glm::vec2(0.0, 0.0), glm::uint32(color) },
+			{ glm::vec2(1.0, 1.0), glm::vec2(1.0, 1.0), glm::uint32(color) },
+			{ glm::vec2(0.0, 1.0), glm::vec2(0.0, 1.0), glm::uint32(color) },
+		};
 	};
 	
-	xy2d_sprite& xy2d_sprite_position(xy2d_sprite& sprite, glm::vec2 xy) { sprite.xywh.x = xy.x; sprite.xywh.y = xy.y; return sprite; }
-	xy2d_sprite& xy2d_sprite_size(xy2d_sprite& sprite, glm::vec2 wh) { sprite.xywh.z = wh.x; sprite.xywh.w = wh.y; return sprite; }
-	xy2d_sprite& xy2d_sprite_origin(xy2d_sprite& sprite, glm::vec2 xyorigin) { sprite.xyorigin = xyorigin; return sprite; }
-	xy2d_sprite& xy2d_sprite_scale(xy2d_sprite& sprite, glm::vec2 xyscale) { sprite.xyscale = xyscale; return sprite; }
-	xy2d_sprite& xy2d_sprite_rotate(xy2d_sprite& sprite, glm::float32 theta) { sprite.theta = theta; return sprite; }
-	xy2d_sprite& xy2d_sprite_texture(xy2d_sprite& sprite, glm::vec4 uv_xywh) { sprite.uv_xywh = uv_xywh; return sprite; }
-	xy2d_sprite& xy2d_sprite_color(xy2d_sprite& sprite, glm::uint32 col) { sprite.color = col; return sprite; }
-	xy2d_sprite& xy2d_sprite_depth(xy2d_sprite& sprite, glm::float32 dpt) { sprite.depth = dpt; return sprite; }
 	size_t xy2d_sprite_sizeof() { return sizeof(xy2d_sprite::vertices); }
-	glm::vec4 xy2d_sprite_uvcoords(glm::vec4 xywh, glm::vec2 textsize) { return glm::vec4(xywh.x, xywh.y, xywh.x + xywh.z, xywh.y + xywh.w) / glm::vec4(textsize.x, textsize.y, textsize.x, textsize.y); }
+	glm::vec4 xy2d_sprite_uvcoords(glm::vec4 xywh, glm::vec2 txtsize) { return glm::vec4(xywh.x, xywh.y, xywh.x + xywh.z, xywh.y + xywh.w) / glm::vec4(txtsize.x, txtsize.y, txtsize.x, txtsize.y); }
 	
-	xy2d_sprite& xy2d_sprite_update(xy2d_sprite& sprite) {
-		sprite.vertices[0] = { glm::vec2(sprite.xywh.x, sprite.xywh.y), glm::vec2(sprite.uv_xywh.x, sprite.uv_xywh.y), sprite.color };
-		sprite.vertices[1] = { glm::vec2(sprite.xywh.x + sprite.xywh.z, sprite.xywh.y), glm::vec2(sprite.uv_xywh.x + sprite.uv_xywh.z, sprite.uv_xywh.y), sprite.color };
-		sprite.vertices[4] = { glm::vec2(sprite.xywh.x + sprite.xywh.z, sprite.xywh.y + sprite.xywh.w), glm::vec2(sprite.uv_xywh.x + sprite.uv_xywh.z, sprite.uv_xywh.y + sprite.uv_xywh.w), sprite.color };
-		sprite.vertices[5] = { glm::vec2(sprite.xywh.x, sprite.xywh.y + sprite.xywh.w), glm::vec2(sprite.uv_xywh.x, sprite.uv_xywh.y + sprite.uv_xywh.w), sprite.color };
+	void xy2d_sprite_update(xy2d_sprite& sprite) {
+		sprite.vertices[0] = { glm::vec2(sprite.xyPosition.x, sprite.xyPosition.y), glm::vec2(sprite.uvPosition.x, sprite.uvPosition.y), sprite.color };
+		sprite.vertices[1] = { glm::vec2(sprite.xyPosition.x + sprite.xySize.x, sprite.xyPosition.y), glm::vec2(sprite.uvPosition.x + sprite.uvSize.x, sprite.uvPosition.y), sprite.color };
+		sprite.vertices[4] = { glm::vec2(sprite.xyPosition.x + sprite.xySize.x, sprite.xyPosition.y + sprite.xySize.y), glm::vec2(sprite.uvPosition.x + sprite.uvSize.x, sprite.uvPosition.y + sprite.uvSize.y), sprite.color };
+		sprite.vertices[5] = { glm::vec2(sprite.xyPosition.x, sprite.xyPosition.y + sprite.xySize.y), glm::vec2(sprite.uvPosition.x, sprite.uvPosition.y + sprite.uvSize.y), sprite.color };
 		
 		glm::mat2 rotmatrix = glm::mat2(glm::cos(sprite.theta), -glm::sin(sprite.theta), glm::sin(sprite.theta), glm::cos(sprite.theta));
 		for(size_t i = 0, corner[4] = { 0, 1, 4, 5 }; i < std::size(corner); i++) {
 			glm::vec2 xypos = glm::vec2(sprite.vertices[corner[i]].xy);
-			xypos -= glm::vec2(sprite.xywh);
-			xypos = rotmatrix * ((xypos - sprite.xyorigin) * sprite.xyscale);
-			xypos += glm::vec2(sprite.xywh);
+			xypos -= glm::vec2(sprite.xyPosition);
+			xypos = rotmatrix * ((xypos - sprite.xyOrigin) * sprite.xyScale);
+			xypos += glm::vec2(sprite.xyPosition);
 			sprite.vertices[corner[i]].xy = xypos;
 		}
 		
 		sprite.vertices[2] = sprite.vertices[4], sprite.vertices[3] = sprite.vertices[0];
-		return sprite;
 	}
 	
-	xy2d_sprite xy2d_sprite_create(glm::vec4 xywh, glm::vec4 uv_xywh = {0.0, 0.0, 1.0, 1.0}, glm::vec2 xyscale = {1.0, 1.0}, glm::vec2 xyorigin = {0.0, 0.0}, glm::float32 theta = 0.0f, glm::float32 depth = 0.0f, glm::uint32 color = 0xFFFFFFFFU) {
-		xy2d_sprite newSprite = { .xywh = xywh, .uv_xywh = uv_xywh, .xyscale = xyscale, .xyorigin = xyorigin, .theta = theta, .depth = depth, .color = color };
-		return xy2d_sprite_update(newSprite);
+	xy2d_sprite xy2d_sprite_create(glm::vec2 xyPosition, glm::vec2 xySize, glm::vec2 uvPosition = {0.0, 0.0}, glm::vec2 uvSize = {1.0, 1.0}, glm::vec2 xyscale = {1.0, 1.0}, glm::vec2 xyorigin = {0.0, 0.0}, glm::float32 theta = 0.0f, glm::float32 depth = 0.0f, glm::uint32 color = 0xFFFFFFFFU) {
+		xy2d_sprite newSprite = { .xyPosition = xyPosition, .xySize = xySize, .uvPosition = uvPosition, .uvSize = uvSize, .xyScale = xyscale, .xyOrigin = xyorigin, .theta = theta, .depth = depth, .color = color };
+		xy2d_sprite_update(newSprite);
+		return newSprite;
 	}
 #endif
