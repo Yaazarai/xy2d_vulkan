@@ -236,7 +236,8 @@
 		
 		VkDeviceSize localHeapsize = 0;
 		for(size_t i = 0; i < memoryProperties.memoryHeapCount; i++)
-			if (memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) localHeapsize += memoryProperties.memoryHeaps[i].size;
+			if (memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+				localHeapsize += memoryProperties.memoryHeaps[i].size;
 		return localHeapsize;
 	}
 	
@@ -325,9 +326,11 @@
 	
 	void xy2d_gpualloc_destroy(xy2d_gpualloc& gpualloc) {
 		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
-			if (gpualloc.memory != VK_NULL_HANDLE) vmaDestroyBuffer(gpualloc.vkdevice->allocator, gpualloc.buffer, gpualloc.memory);
+			if (gpualloc.memory != VK_NULL_HANDLE)
+				vmaDestroyBuffer(gpualloc.vkdevice->allocator, gpualloc.buffer, gpualloc.memory);
 		} else {
-			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN && gpualloc.image != VK_NULL_HANDLE) vmaDestroyImage(gpualloc.vkdevice->allocator, gpualloc.image, gpualloc.memory);
+			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN && gpualloc.image != VK_NULL_HANDLE)
+				vmaDestroyImage(gpualloc.vkdevice->allocator, gpualloc.image, gpualloc.memory);
 			vkDestroySampler(gpualloc.vkdevice->logical, gpualloc.sampler, VK_NULL_HANDLE);
 			vkDestroyImageView(gpualloc.vkdevice->logical, gpualloc.view, VK_NULL_HANDLE);
 		}
@@ -576,83 +579,6 @@
 		}
 	}
 	
-	void xy2d_render_begin(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> imageTargets, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::RENDER, XY2D_ACCESSSTAGES::RENDER, imageTargets, XY2D_GPUALLOC_LAYOUT::GENERAL);
-		
-		if (xywh[0] == 0U && xywh[1] == 0U && xywh[2] == 0U && xywh[3] == 0U)
-			xywh = { 0U, 0U, imageTargets[0]->length.width, imageTargets[0]->length.height };
-		
-		VkRect2D renderArea = { .offset = { xywh[0], xywh[1] }, .extent = { static_cast<uint32_t>(xywh[2]), static_cast<uint32_t>(xywh[3]) } };
-		VkViewport dynamicViewPort = { .minDepth = 0.0f, .maxDepth = 1.0f, .width = static_cast<float>(xywh[2]), .height = static_cast<float>(xywh[3]), };
-		std::vector<VkBool32> colorWrites, colorBlending;
-		std::vector<VkColorBlendEquationEXT> colorBlendEqs;
-		std::vector<VkRenderingAttachmentInfoKHR> colorAttachmentInfos;
-		std::vector<VkColorComponentFlags> rgbaWriteMasks;
-		
-		for(xy2d_gpualloc* image : imageTargets) {
-			colorAttachmentInfos.push_back({ .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR, .imageView = image->view, .imageLayout = (VkImageLayout) image->layout, .clearValue = renderState.clearColor, .loadOp = ((renderState.clearOnLoad)?VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE), .storeOp = VK_ATTACHMENT_STORE_OP_STORE });
-			colorBlendEqs.push_back({ .colorBlendOp = VK_BLEND_OP_ADD, .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, .alphaBlendOp = VK_BLEND_OP_ADD, .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA });
-			colorBlending.push_back(renderState.blending);
-			rgbaWriteMasks.push_back(image->rgbaWriteMask);
-			colorWrites.push_back(VK_TRUE);
-		}
-		
-		VkRenderingInfoKHR dynamicRenderInfo = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR, .pColorAttachments = colorAttachmentInfos.data(), .colorAttachmentCount = static_cast<uint32_t>(colorAttachmentInfos.size()), .renderArea = renderArea, .layerCount = 1, };
-		vkCmdBeginRendering(cmdbuffer.cmdbuffer, &dynamicRenderInfo);
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
-		vkCmdSetViewportWithCount(cmdbuffer.cmdbuffer, 1U, &dynamicViewPort);
-		vkCmdSetScissorWithCount(cmdbuffer.cmdbuffer, 1U, &renderArea);
-		vkCmdSetColorWriteEnableEXTXY2D(cmdbuffer.cmdbuffer, colorWrites.size(), colorWrites.data());
-		vkCmdSetColorBlendEnableEXTXY2D(cmdbuffer.cmdbuffer, 0, colorBlending.size(), colorBlending.data());
-		vkCmdSetColorBlendEquationEXTXY2D(cmdbuffer.cmdbuffer, 0, colorBlendEqs.size(), colorBlendEqs.data());
-		vkCmdSetColorWriteMaskEXTXY2D(cmdbuffer.cmdbuffer, 0, rgbaWriteMasks.size(), rgbaWriteMasks.data());
-		vkCmdSetRasterizerDiscardEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetDepthWriteEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetDepthTestEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetDepthClampEnableEXTXY2D(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetDepthBiasEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetStencilTestEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetAlphaToCoverageEnableEXTXY2D(cmdbuffer.cmdbuffer, VK_FALSE);
-		vkCmdSetPrimitiveRestartEnable(cmdbuffer.cmdbuffer, VK_FALSE);
-		
-		VkVertexInputBindingDescription2EXT vertexBindingDescr = { .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT, .binding = 0, .stride = sizeof(xy2d_vertex), .inputRate = VK_VERTEX_INPUT_RATE_VERTEX, .divisor = 1, .pNext = VK_NULL_HANDLE };
-		const std::vector<VkVertexInputAttributeDescription2EXT> vertexAttributeDescr = {
-			{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(xy2d_vertex, xy) },
-			{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 1, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(xy2d_vertex, txcoord) },
-			{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 2, .format = VK_FORMAT_R32_UINT, .offset = offsetof(xy2d_vertex, color) },
-		};
-		vkCmdSetVertexInputEXTXY2D(cmdbuffer.cmdbuffer, 1U, &vertexBindingDescr, vertexAttributeDescr.size(), vertexAttributeDescr.data());
-		vkCmdSetPolygonModeEXTXY2D(cmdbuffer.cmdbuffer, renderState.polygonMode);
-		vkCmdSetPrimitiveTopology(cmdbuffer.cmdbuffer, renderState.vertexTopology);
-		
-		VkSampleMask sampleMask = VK_SAMPLE_COUNT_1_BIT;
-		vkCmdSetRasterizationSamplesEXTXY2D(cmdbuffer.cmdbuffer, VK_SAMPLE_COUNT_1_BIT);
-		vkCmdSetSampleMaskEXTXY2D(cmdbuffer.cmdbuffer, VK_SAMPLE_COUNT_1_BIT, &sampleMask);
-		vkCmdSetCullMode(cmdbuffer.cmdbuffer, VK_CULL_MODE_NONE);
-		vkCmdSetFrontFace(cmdbuffer.cmdbuffer, VK_FRONT_FACE_CLOCKWISE);
-	}
-	
-	void xy2d_render_end(xy2d_cmdbuffer& cmdbuffer) {
-		vkCmdEndRendering(cmdbuffer.cmdbuffer);
-	}
-	
-	void xy2d_render_bind_vertex_buffer(xy2d_cmdbuffer& cmdbuffer, xy2d_gpualloc& vertexBuffer, uint32_t firstBinding = 0U) {
-		vkCmdBindVertexBuffers(cmdbuffer.cmdbuffer, firstBinding, 1, &vertexBuffer.buffer, (VkDeviceSize[]){ 0 });
-	}
-	
-	void xy2d_render_draw_vertex_buffer(xy2d_cmdbuffer& cmdbuffer, uint32_t vertexCount, uint32_t firstVertex, uint32_t instanceCount) {
-		vkCmdDraw(cmdbuffer.cmdbuffer, vertexCount, instanceCount, firstVertex, 0);
-	}
-	
-	void xy2d_compute_begin(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline) {
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::COMPUTE, XY2D_ACCESSSTAGES::COMPUTE, {});
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
-	}
-	
-	void xy2d_compute_end(xy2d_cmdbuffer& cmdbuffer, glm::ivec3 groupSize) {
-		vkCmdDispatch(cmdbuffer.cmdbuffer, groupSize.x, groupSize.y, groupSize.z);
-	}
-	
 	void xy2d_transfer_buffer(xy2d_cmdbuffer& cmdbuffer, xy2d_gpualloc& stagingBuffer, size_t& offsetOfData, xy2d_gpualloc& buffer, void* dataPointer, size_t sizeOfData, uint32_t dstOffset = 0U) {
 		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::TRANSFER, XY2D_ACCESSSTAGES::TRANSFER, {});
 		void* stagedOffset = static_cast<int8_t*>(stagingBuffer.description.pMappedData) + offsetOfData;
@@ -675,6 +601,99 @@
 		copyRegion.bufferOffset = static_cast<VkDeviceSize>(offsetOfData);
 		vkCmdCopyBufferToImage(cmdbuffer.cmdbuffer, stagingBuffer.buffer, image.image, (VkImageLayout) image.layout, 1U, &copyRegion);
 		offsetOfData += sizeOfData;
+	}
+	
+	struct xy2d_transfer { xy2d_gpualloc* allocation; void* datapointer; size_t length; uint32_t xpos, ypos, width, height; };
+	void xy2d_transferpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_transfer> transferCalls) {
+		size_t stagingOffset = 0;
+		for(xy2d_transfer tr : transferCalls) {
+			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
+			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
+				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
+			} else {
+				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
+			}
+			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
+		}
+	}
+	
+	void xy2d_shaderpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> dispatchOrDrawCalls, std::vector<xy2d_gpualloc*> imageTargets = {}, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
+		std::vector<xy2d_gpualloc*> imageBarriers;
+		for(xy2d_gpualloc* un : uniforms)
+			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
+				imageBarriers.push_back(un);
+		
+		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
+			if (pipeline.shaders[0].shaderStage == XY2D_SHADER_STAGE::COMPUTE) {
+				xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::COMPUTE, XY2D_ACCESSSTAGES::COMPUTE, imageBarriers);
+				vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
+				xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
+					for(glm::ivec3 dispatchSize : dispatchOrDrawCalls)
+						vkCmdDispatch(cmdbuffer.cmdbuffer, dispatchSize.x, dispatchSize.y, dispatchSize.z);
+			} else {
+				imageBarriers.reserve(imageBarriers.size() + imageTargets.size());
+				imageBarriers.insert(imageBarriers.end(), imageTargets.begin(), imageTargets.end());
+				xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::RENDER, XY2D_ACCESSSTAGES::RENDER, imageBarriers);
+				
+				if (xywh[0] == 0U && xywh[1] == 0U && xywh[2] == 0U && xywh[3] == 0U)
+					xywh = { 0U, 0U, imageTargets[0]->length.width, imageTargets[0]->length.height };
+				
+				VkRect2D renderArea = { .offset = { xywh[0], xywh[1] }, .extent = { static_cast<uint32_t>(xywh[2]), static_cast<uint32_t>(xywh[3]) } };
+				VkViewport dynamicViewPort = { .minDepth = 0.0f, .maxDepth = 1.0f, .width = static_cast<float>(xywh[2]), .height = static_cast<float>(xywh[3]), };
+				std::vector<VkBool32> colorWrites, colorBlending;
+				std::vector<VkColorBlendEquationEXT> colorBlendEqs;
+				std::vector<VkRenderingAttachmentInfoKHR> colorAttachmentInfos;
+				std::vector<VkColorComponentFlags> rgbaWriteMasks;
+				
+				for(xy2d_gpualloc* image : imageTargets) {
+					colorAttachmentInfos.push_back({ .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR, .imageView = image->view, .imageLayout = (VkImageLayout) image->layout, .clearValue = renderState.clearColor, .loadOp = ((renderState.clearOnLoad)?VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE), .storeOp = VK_ATTACHMENT_STORE_OP_STORE });
+					colorBlendEqs.push_back({ .colorBlendOp = VK_BLEND_OP_ADD, .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, .alphaBlendOp = VK_BLEND_OP_ADD, .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA });
+					colorBlending.push_back(renderState.blending);
+					rgbaWriteMasks.push_back(image->rgbaWriteMask);
+					colorWrites.push_back(VK_TRUE);
+				}
+				
+				VkRenderingInfoKHR dynamicRenderInfo = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR, .pColorAttachments = colorAttachmentInfos.data(), .colorAttachmentCount = static_cast<uint32_t>(colorAttachmentInfos.size()), .renderArea = renderArea, .layerCount = 1, };
+				vkCmdBeginRendering(cmdbuffer.cmdbuffer, &dynamicRenderInfo);
+				vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
+				vkCmdSetViewportWithCount(cmdbuffer.cmdbuffer, 1U, &dynamicViewPort);
+				vkCmdSetScissorWithCount(cmdbuffer.cmdbuffer, 1U, &renderArea);
+				vkCmdSetColorWriteEnableEXTXY2D(cmdbuffer.cmdbuffer, colorWrites.size(), colorWrites.data());
+				vkCmdSetColorBlendEnableEXTXY2D(cmdbuffer.cmdbuffer, 0, colorBlending.size(), colorBlending.data());
+				vkCmdSetColorBlendEquationEXTXY2D(cmdbuffer.cmdbuffer, 0, colorBlendEqs.size(), colorBlendEqs.data());
+				vkCmdSetColorWriteMaskEXTXY2D(cmdbuffer.cmdbuffer, 0, rgbaWriteMasks.size(), rgbaWriteMasks.data());
+				vkCmdSetRasterizerDiscardEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetDepthWriteEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetDepthTestEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetDepthClampEnableEXTXY2D(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetDepthBiasEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetStencilTestEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetAlphaToCoverageEnableEXTXY2D(cmdbuffer.cmdbuffer, VK_FALSE);
+				vkCmdSetPrimitiveRestartEnable(cmdbuffer.cmdbuffer, VK_FALSE);
+				
+				VkVertexInputBindingDescription2EXT vertexBindingDescr = { .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT, .binding = 0, .stride = sizeof(xy2d_vertex), .inputRate = VK_VERTEX_INPUT_RATE_VERTEX, .divisor = 1, .pNext = VK_NULL_HANDLE };
+				const std::vector<VkVertexInputAttributeDescription2EXT> vertexAttributeDescr = {
+					{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(xy2d_vertex, xy) },
+					{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 1, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(xy2d_vertex, txcoord) },
+					{ .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT, .pNext = VK_NULL_HANDLE, .binding = 0, .location = 2, .format = VK_FORMAT_R32_UINT, .offset = offsetof(xy2d_vertex, color) },
+				};
+				vkCmdSetVertexInputEXTXY2D(cmdbuffer.cmdbuffer, 1U, &vertexBindingDescr, vertexAttributeDescr.size(), vertexAttributeDescr.data());
+				vkCmdSetPolygonModeEXTXY2D(cmdbuffer.cmdbuffer, renderState.polygonMode);
+				vkCmdSetPrimitiveTopology(cmdbuffer.cmdbuffer, renderState.vertexTopology);
+				
+				VkSampleMask sampleMask = VK_SAMPLE_COUNT_1_BIT;
+				vkCmdSetRasterizationSamplesEXTXY2D(cmdbuffer.cmdbuffer, VK_SAMPLE_COUNT_1_BIT);
+				vkCmdSetSampleMaskEXTXY2D(cmdbuffer.cmdbuffer, VK_SAMPLE_COUNT_1_BIT, &sampleMask);
+				vkCmdSetCullMode(cmdbuffer.cmdbuffer, VK_CULL_MODE_NONE);
+				vkCmdSetFrontFace(cmdbuffer.cmdbuffer, VK_FRONT_FACE_CLOCKWISE);
+				
+				xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
+					vkCmdBindVertexBuffers(cmdbuffer.cmdbuffer, 0, 1, &pipeline.vertexBuffer.buffer, (VkDeviceSize[]){ 0 });
+					for(glm::ivec3 draw : dispatchOrDrawCalls)
+						vkCmdDraw(cmdbuffer.cmdbuffer, draw[0], draw[2], draw[1], 0);
+				vkCmdEndRendering(cmdbuffer.cmdbuffer);
+			}
+		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 	}
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -760,7 +779,8 @@
 	
 	VkResult xy2d_renderer_frame_present(xy2d_renderer& renderer) {
 		VkResult result = vkAcquireNextImageKHR(renderer.vkdevice->logical, renderer.swapChain, UINT64_MAX, VK_NULL_HANDLE, renderer.swapChainAcquired, &renderer.swapChainAcquiredIndex);
-		if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return xy2d_renderer_swapchain(renderer);
+		if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+			return xy2d_renderer_swapchain(renderer);
 		
 		vkWaitForFences(renderer.vkdevice->logical, 1U, &renderer.swapChainAcquired, VK_TRUE, UINT64_MAX);
 		vkResetFences(renderer.vkdevice->logical, 1U, &renderer.swapChainAcquired);
@@ -819,55 +839,6 @@
 		
 		renderer.initialized = xy2d_renderer_swapchain(renderer);
 		return renderer;
-	}
-	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	
-	struct xy2d_transfer { xy2d_gpualloc* allocation; void* datapointer; size_t length; uint32_t xpos, ypos, width, height; };
-	void xy2d_transferpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_transfer> transferCalls) {
-		size_t stagingOffset = 0;
-		for(xy2d_transfer tr : transferCalls) {
-			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
-				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
-			} else {
-				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
-			}
-			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-		}
-	}
-	
-	void xy2d_renderpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> imageTargets, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> drawCalls, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
-		std::vector<xy2d_gpualloc*> imageBarriers;
-		for(xy2d_gpualloc* un : uniforms)
-			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
-				imageBarriers.push_back(un);
-		
-		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::RENDER, XY2D_ACCESSSTAGES::RENDER, imageBarriers);
-		xy2d_render_begin(cmdbuffer, pipeline, imageTargets, xywh, renderState);
-		xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
-		xy2d_render_bind_vertex_buffer(cmdbuffer, pipeline.vertexBuffer);
-			for(glm::ivec3 draw : drawCalls)
-				xy2d_render_draw_vertex_buffer(cmdbuffer, draw[0], draw[1], draw[2]);
-		xy2d_render_end(cmdbuffer);
-		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-	}
-	
-	void xy2d_computepass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> dispatches) {
-		std::vector<xy2d_gpualloc*> imageBarriers;
-		for(xy2d_gpualloc* un : uniforms)
-			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
-				imageBarriers.push_back(un);
-		
-		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::COMPUTE, XY2D_ACCESSSTAGES::COMPUTE, imageBarriers);
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
-		xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
-			for(glm::ivec3 groupSize : dispatches)
-				vkCmdDispatch(cmdbuffer.cmdbuffer, groupSize.x, groupSize.y, groupSize.z);
-		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 	}
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
