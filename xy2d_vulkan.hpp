@@ -46,9 +46,6 @@
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	template<typename EF, typename T, typename... VKArgs>
 	void xy2d_enumerate(std::vector<T>& enumData, EF enumerateFunction, VKArgs... vkargs) {
@@ -97,9 +94,6 @@
 		VkResult xy2d_device_render_callbacks(VkInstance instance) { VK_EXTFN_LIST(VK_EXTFN) return VK_SUCCESS; }
 	#undef VK_EXTFN
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
@@ -155,9 +149,6 @@
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	template<typename... A>
 	struct xy2d_callback {
@@ -182,9 +173,6 @@
 	template<typename... A>
 	void xy2d_invoker_invoke(xy2d_invoker<A...>& invk, A... args) { for (auto& cb : invk.callbacks) xy2d_callback_invoke<A...>(cb, static_cast<A&&>(args)...); }
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
@@ -300,9 +288,6 @@
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	enum class XY2D_GPUALLOC_LAYOUT {
 		UNINITIALIZED = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -353,13 +338,11 @@
 			VmaAllocationCreateFlags flags = 0x00000000U;
 			VkBufferUsageFlags usage = 0x00000000U;
 			
-			switch (gpualloc.type) {
-				case XY2D_GPUALLOC_TYPE::VERTEX: usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; break;
-				case XY2D_GPUALLOC_TYPE::UNIFORM: usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; break;
-				case XY2D_GPUALLOC_TYPE::STAGING:
-					usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-					flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-				break;
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX) usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM) usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
+				usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+				flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 			}
 			
 			VkBufferCreateInfo bufCreateInfo = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = gpualloc.length.width, .usage = usage };
@@ -368,11 +351,11 @@
 		} else {
 			if (gpualloc.type != XY2D_GPUALLOC_TYPE::SWAPCHAIN) {
 				VkImageUsageFlags storage = (gpualloc.type == XY2D_GPUALLOC_TYPE::STORAGE)? VK_IMAGE_USAGE_STORAGE_BIT : 0;
-				VkImageCreateInfo imageCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .extent.depth = 1U, .mipLevels = 1U, .arrayLayers = 1U, .imageType = VK_IMAGE_TYPE_2D, .tiling = VK_IMAGE_TILING_OPTIMAL, .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | storage };
-				imageCreateInfo.extent.width = gpualloc.length.width;
-				imageCreateInfo.extent.height = gpualloc.length.height;
+				VkImageCreateInfo imageCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .mipLevels = 1U, .arrayLayers = 1U, .imageType = VK_IMAGE_TYPE_2D, .tiling = VK_IMAGE_TILING_OPTIMAL, .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | storage };
+				imageCreateInfo.extent = { .width = gpualloc.length.width, .height = gpualloc.length.height, 1U };
 				imageCreateInfo.initialLayout = static_cast<VkImageLayout>(gpualloc.layout);
 				imageCreateInfo.format = gpualloc.rgbaFormat;
+				
 				VmaAllocationCreateInfo imageMemoryCreateInfo = { .priority = 1.0f, .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT };
 				VkResult result = vmaCreateImage(gpualloc.vkdevice->allocator, &imageCreateInfo, &imageMemoryCreateInfo, &gpualloc.image, &gpualloc.memory, VK_NULL_HANDLE);
 				if (result != VK_SUCCESS) return result;
@@ -385,9 +368,7 @@
 			VkResult result = vkCreateSampler(gpualloc.vkdevice->logical, &imageSamplerInfo, VK_NULL_HANDLE, &gpualloc.sampler);
 			if (result != VK_SUCCESS) return result;
 			
-			VkImageViewCreateInfo imageViewCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .viewType = VK_IMAGE_VIEW_TYPE_2D, .components = { VK_COMPONENT_SWIZZLE_IDENTITY }, .subresourceRange = { .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1, .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT } };
-			imageViewCreateInfo.image = gpualloc.image;
-			imageViewCreateInfo.format = gpualloc.rgbaFormat;
+			VkImageViewCreateInfo imageViewCreateInfo = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .viewType = VK_IMAGE_VIEW_TYPE_2D, .image = gpualloc.image, .format = gpualloc.rgbaFormat, .components = { VK_COMPONENT_SWIZZLE_IDENTITY }, .subresourceRange = { .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1, .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT } };
 			return gpualloc.initialized = vkCreateImageView(gpualloc.vkdevice->logical, &imageViewCreateInfo, VK_NULL_HANDLE, &gpualloc.view);
 		}
 	}
@@ -398,9 +379,6 @@
 		return allocation;
 	}
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
@@ -439,14 +417,14 @@
 		xy2d_gpualloc stagingBuffer = {}, vertexBuffer = {}, uniformBuffer = {};
 		VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
 		VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
-		std::vector<xy2d_shader> shaderSources;
-		std::vector<VkShaderEXT> shaderObjects;
+		std::vector<xy2d_shader> shaders;
+		std::vector<VkShaderEXT> bojects;
 		std::vector<XY2D_SHADER_STAGE> shaderStages;
 		VkResult initialized = VK_ERROR_INITIALIZATION_FAILED;
 	};
 	
 	void xy2d_shaderpipe_destroy(xy2d_shaderpipe& shaderpipe) {
-		for(VkShaderEXT shaderObject : shaderpipe.shaderObjects) vkDestroyShaderEXTXY2D(shaderpipe.vkdevice->logical, shaderObject, VK_NULL_HANDLE);
+		for(VkShaderEXT shaderObject : shaderpipe.bojects) vkDestroyShaderEXTXY2D(shaderpipe.vkdevice->logical, shaderObject, VK_NULL_HANDLE);
 		if (shaderpipe.descriptorLayout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(shaderpipe.vkdevice->logical, shaderpipe.descriptorLayout, VK_NULL_HANDLE);
 		if (shaderpipe.pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(shaderpipe.vkdevice->logical, shaderpipe.pipelineLayout, VK_NULL_HANDLE);
 		if (shaderpipe.stagingBuffer.buffer != VK_NULL_HANDLE) xy2d_gpualloc_destroy(shaderpipe.stagingBuffer);
@@ -454,12 +432,12 @@
 		if (shaderpipe.uniformBuffer.buffer != VK_NULL_HANDLE) xy2d_gpualloc_destroy(shaderpipe.uniformBuffer);
 	}
 	
-	xy2d_shaderpipe xy2d_shaderpipe_create(xy2d_device& vkdevice, std::vector<xy2d_shader> shaderSources, uint32_t stageBufferSize = 0U, uint32_t vertexBufferSize = 0U, uint32_t uniformBufferSize = 0U) {
-		xy2d_shaderpipe shaderpipe = { .vkdevice = &vkdevice, .shaderSources = shaderSources, .initialized = VK_SUCCESS };
+	xy2d_shaderpipe xy2d_shaderpipe_create(xy2d_device& vkdevice, std::vector<xy2d_shader> shaders, uint32_t stageBufferSize = 0U, uint32_t vertexBufferSize = 0U, uint32_t uniformBufferSize = 0U) {
+		xy2d_shaderpipe shaderpipe = { .vkdevice = &vkdevice, .shaders = shaders, .initialized = VK_SUCCESS };
 		std::vector<VkDescriptorSetLayoutBinding> pbindings;
-		for(glm::uint32_t bindings = 0, i = 0; i < static_cast<glm::uint32_t>(shaderpipe.shaderSources.size()); i++)
-			for(glm::uint32_t j = 0; j < static_cast<glm::uint32_t>(shaderpipe.shaderSources[i].uniforms.size()); j++)
-				pbindings.push_back({ bindings++, static_cast<VkDescriptorType>(shaderpipe.shaderSources[i].uniforms[j]), 1U, static_cast<VkShaderStageFlags>(shaderpipe.shaderSources[i].shaderStage) });
+		for(glm::uint32_t bindings = 0, i = 0; i < static_cast<glm::uint32_t>(shaderpipe.shaders.size()); i++)
+			for(glm::uint32_t j = 0; j < static_cast<glm::uint32_t>(shaderpipe.shaders[i].uniforms.size()); j++)
+				pbindings.push_back({ bindings++, static_cast<VkDescriptorType>(shaderpipe.shaders[i].uniforms[j]), 1U, static_cast<VkShaderStageFlags>(shaderpipe.shaders[i].shaderStage) });
 		
 		VkDescriptorSetLayoutCreateInfo descriptorCreateInfo = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR };
 		descriptorCreateInfo.bindingCount = static_cast<uint32_t>(pbindings.size());
@@ -472,20 +450,20 @@
 		vkCreatePipelineLayout(shaderpipe.vkdevice->logical, &pipelineLayoutInfo, VK_NULL_HANDLE, &shaderpipe.pipelineLayout);
 		
 		std::vector<VkShaderCreateInfoEXT> sinfos;
-		for(size_t i = 0; i < shaderpipe.shaderSources.size(); i++) {
-			XY2D_SHADER_STAGE nextShaderStage = (i < shaderpipe.shaderSources.size() - 1)? shaderpipe.shaderSources[i + 1].shaderStage : XY2D_SHADER_STAGE::INVALID;
+		for(size_t i = 0; i < shaderpipe.shaders.size(); i++) {
+			XY2D_SHADER_STAGE nextShaderStage = (i < shaderpipe.shaders.size() - 1)? shaderpipe.shaders[i + 1].shaderStage : XY2D_SHADER_STAGE::INVALID;
 			VkShaderCreateInfoEXT shaderCreateInfo = { .sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT, .flags = VK_SHADER_CREATE_LINK_STAGE_BIT_EXT, .codeType = VkShaderCodeTypeEXT::VK_SHADER_CODE_TYPE_SPIRV_EXT, .pName = "main", .setLayoutCount = 1 };
-			shaderCreateInfo.stage = static_cast<VkShaderStageFlagBits>(shaderpipe.shaderSources[i].shaderStage);
+			shaderCreateInfo.stage = static_cast<VkShaderStageFlagBits>(shaderpipe.shaders[i].shaderStage);
 			shaderCreateInfo.nextStage = static_cast<VkShaderStageFlags>(nextShaderStage);
-			shaderCreateInfo.pCode = shaderpipe.shaderSources[i].spirvCode.data();
-			shaderCreateInfo.codeSize = shaderpipe.shaderSources[i].spirvCode.size() * sizeof(glm::uint32_t);
+			shaderCreateInfo.pCode = shaderpipe.shaders[i].spirvCode.data();
+			shaderCreateInfo.codeSize = shaderpipe.shaders[i].spirvCode.size() * sizeof(glm::uint32_t);
 			shaderCreateInfo.pSetLayouts = &shaderpipe.descriptorLayout;
 			sinfos.push_back(shaderCreateInfo);
-			shaderpipe.shaderStages.push_back(shaderpipe.shaderSources[i].shaderStage);
+			shaderpipe.shaderStages.push_back(shaderpipe.shaders[i].shaderStage);
 		}
 		
-		shaderpipe.shaderObjects.resize(shaderpipe.shaderSources.size());
-		vkCreateShadersEXTXY2D(vkdevice.logical, static_cast<uint32_t>(sinfos.size()), sinfos.data(), VK_NULL_HANDLE, shaderpipe.shaderObjects.data());
+		shaderpipe.bojects.resize(shaderpipe.shaders.size());
+		vkCreateShadersEXTXY2D(vkdevice.logical, static_cast<uint32_t>(sinfos.size()), sinfos.data(), VK_NULL_HANDLE, shaderpipe.bojects.data());
 		
 		if (stageBufferSize > 0) shaderpipe.stagingBuffer = xy2d_gpualloc_create(vkdevice, XY2D_GPUALLOC_TYPE::STAGING, { stageBufferSize, 0U });
 		if (vertexBufferSize > 0) shaderpipe.vertexBuffer = xy2d_gpualloc_create(vkdevice, XY2D_GPUALLOC_TYPE::VERTEX, { vertexBufferSize, 0U });
@@ -494,29 +472,20 @@
 	}
 	
 	xy2d_shaderpipe xy2d_shaderpipe_hotreload(xy2d_shaderpipe pipeline) {
-		std::vector<xy2d_shader> sources;
-		sources.reserve(pipeline.shaderSources.size());
+		std::vector<xy2d_shader> sources (pipeline.shaders.size());
+		for(size_t i = 0; i < pipeline.shaders.size(); i++)
+			sources[i] = xy2d_shader_create(pipeline.shaders[i].filePath, pipeline.shaders[i].shaderStage, pipeline.shaders[i].uniforms);
 		
-		for(xy2d_shader shader : pipeline.shaderSources)
-			sources.push_back(xy2d_shader_create(shader.filePath, shader.shaderStage, shader.uniforms));
+		VkExtent3D lengths = { pipeline.stagingBuffer.length.width, pipeline.vertexBuffer.length.width, pipeline.uniformBuffer.length.width };
+		xy2d_shaderpipe hotreload_pipeline = xy2d_shaderpipe_create(*pipeline.vkdevice, sources, lengths.width, lengths.height, lengths.depth);
 		
-		uint32_t stageBufferLength = pipeline.stagingBuffer.length.width;
-		uint32_t vertexBufferLength = pipeline.vertexBuffer.length.width;
-		uint32_t uniformBufferLength = pipeline.uniformBuffer.length.width;
-		xy2d_shaderpipe hotreload_pipeline = xy2d_shaderpipe_create(*pipeline.vkdevice, sources, stageBufferLength, vertexBufferLength, uniformBufferLength);
-		
-		for(VkShaderEXT shaderObject : hotreload_pipeline.shaderObjects)
-			if (shaderObject == VK_NULL_HANDLE) {
-				xy2d_shaderpipe_destroy(hotreload_pipeline);
-				return pipeline;
-			}
+		for(VkShaderEXT shaderObject : hotreload_pipeline.bojects)
+			if (shaderObject == VK_NULL_HANDLE) { xy2d_shaderpipe_destroy(hotreload_pipeline); return pipeline; }
 		
 		xy2d_shaderpipe_destroy(pipeline);
 		return hotreload_pipeline;
 	}
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
@@ -550,9 +519,8 @@
 	
 	xy2d_camera xy2d_camera_orthographic(glm::vec2 dimensions, glm::vec2 position = glm::vec2(1.0, 1.0), glm::vec2 scale = glm::vec2(1.0, 1.0), glm::vec2 origin = glm::vec2(0.0, 0.0), glm::float32 theta = 0.0, glm::float32 znear = 1.0, glm::float32 zfar = -1.0) {
 		glm::mat4 prj = glm::ortho(0.0f, dimensions.x, 0.0f, dimensions.y, znear, zfar);
-		glm::vec4 xrot = glm::vec4(glm::cos(theta), -glm::sin(theta), 0.0, 0.0);
-		glm::vec4 yrot = glm::vec4(glm::sin(theta), glm::cos(theta), 0.0, 0.0);
-		return { .projection = prj, .xrotation = xrot, .yrotation = yrot, .position = position, .scale = scale, .origin = origin };
+		glm::float32_t cs = glm::cos(theta), sn = glm::sin(theta);
+		return { .projection = prj, .xrotation = glm::vec4(cs, -sn, 0.0, 0.0), .yrotation = glm::vec4(sn, cs, 0.0, 0.0), .position = position, .scale = scale, .origin = origin };
 	}
 	
 	struct xy2d_renderstate {
@@ -611,16 +579,6 @@
 		cmdbuffer.currentStageFlags = static_cast<VkPipelineStageFlags2>(destinationStage);
 	}
 	
-	std::vector<glm::float64_t> xy2d_cmdbuffer_timestamps_query(xy2d_cmdbuffer& cmdbuffer) {
-		std::vector<glm::float64_t> frametimes;
-		#if XY2D_VALIDATION
-			std::vector<VkDeviceSize> timestamps(cmdbuffer.timestampQueryIndex);
-			vkGetQueryPoolResults(cmdbuffer.vkdevice->logical, cmdbuffer.timestampQueryPool, 0, timestamps.size(), timestamps.size() * sizeof(VkDeviceSize), timestamps.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT);
-			for(int i = 0; i < cmdbuffer.timestampQueryIndex; i ++) frametimes.push_back(double(timestamps[i]) * (double(cmdbuffer.vkdevice->properties.properties.limits.timestampPeriod) / 1000000.0));
-		#endif
-		return frametimes;
-	}
-	
 	void xy2d_cmdbuffer_timestamps_inject(xy2d_cmdbuffer& cmdbuffer) {
 		#if XY2D_VALIDATION
 			vkCmdWriteTimestamp(cmdbuffer.cmdbuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, cmdbuffer.timestampQueryPool, cmdbuffer.timestampQueryIndex ++);
@@ -664,7 +622,7 @@
 		
 		VkRenderingInfoKHR dynamicRenderInfo = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR, .pColorAttachments = colorAttachmentInfos.data(), .colorAttachmentCount = static_cast<uint32_t>(colorAttachmentInfos.size()), .renderArea = renderArea, .layerCount = 1, };
 		vkCmdBeginRendering(cmdbuffer.cmdbuffer, &dynamicRenderInfo);
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.shaderObjects.data());
+		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
 		vkCmdSetViewportWithCount(cmdbuffer.cmdbuffer, 1U, &dynamicViewPort);
 		vkCmdSetScissorWithCount(cmdbuffer.cmdbuffer, 1U, &renderArea);
 		vkCmdSetColorWriteEnableEXTXY2D(cmdbuffer.cmdbuffer, colorWrites.size(), colorWrites.data());
@@ -711,7 +669,7 @@
 	
 	void xy2d_compute_begin(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline) {
 		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::COMPUTE, XY2D_ACCESSSTAGES::COMPUTE, {});
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.shaderObjects.data());
+		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
 	}
 	
 	void xy2d_compute_end(xy2d_cmdbuffer& cmdbuffer, glm::ivec3 groupSize) {
@@ -742,9 +700,6 @@
 		offsetOfData += sizeOfData;
 	}
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
@@ -846,8 +801,14 @@
 		vkWaitForFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished, VK_TRUE, UINT64_MAX);
 		vkResetFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished);
 		
-		renderer.frameTimeStamps = xy2d_cmdbuffer_timestamps_query(cmdbuffer);
-		vkResetQueryPool(renderer.vkdevice->logical, renderer.timestampQueryPool, 0, XY2D_TIMESTAMPS_COUNT);
+		#if XY2D_VALIDATION
+			renderer.frameTimeStamps.clear();
+			std::vector<VkDeviceSize> timestamps(cmdbuffer.timestampQueryIndex);
+			vkGetQueryPoolResults(cmdbuffer.vkdevice->logical, cmdbuffer.timestampQueryPool, 0, timestamps.size(), timestamps.size() * sizeof(VkDeviceSize), timestamps.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT);
+			for(int i = 0; i < cmdbuffer.timestampQueryIndex; i ++)
+				renderer.frameTimeStamps.push_back(double(timestamps[i]) * (double(cmdbuffer.vkdevice->properties.properties.limits.timestampPeriod) / 1000000.0));
+			vkResetQueryPool(renderer.vkdevice->logical, renderer.timestampQueryPool, 0, XY2D_TIMESTAMPS_COUNT);
+		#endif
 		
 		if (renderer.forceHotReload == VK_SUCCESS) {
 			xy2d_invoker_invoke<>(renderer.hotReloadEvent);
@@ -887,9 +848,20 @@
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+	struct xy2d_transfer { xy2d_gpualloc* allocation; void* datapointer; size_t length; uint32_t xpos, ypos, width, height; };
+	void xy2d_transferpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_transfer> transferCalls) {
+		size_t stagingOffset = 0;
+		for(xy2d_transfer tr : transferCalls) {
+			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
+			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
+				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
+			} else {
+				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
+			}
+			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
+		}
+	}
 	
 	void xy2d_renderpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> imageTargets, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> drawCalls, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
 		std::vector<xy2d_gpualloc*> imageBarriers;
@@ -908,20 +880,6 @@
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 	}
 	
-	struct xy2d_transfer { xy2d_gpualloc* allocation; void* datapointer; size_t length; uint32_t xpos, ypos, width, height; };
-	void xy2d_transferpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_transfer> transferCalls) {
-		size_t stagingOffset = 0;
-		for(xy2d_transfer tr : transferCalls) {
-			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
-				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
-			} else {
-				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
-			}
-			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-		}
-	}
-	
 	void xy2d_computepass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> dispatches) {
 		std::vector<xy2d_gpualloc*> imageBarriers;
 		for(xy2d_gpualloc* un : uniforms)
@@ -930,16 +888,13 @@
 		
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 		xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::COMPUTE, XY2D_ACCESSSTAGES::COMPUTE, imageBarriers);
-		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.shaderObjects.data());
+		vkCmdBindShadersEXTXY2D(cmdbuffer.cmdbuffer, pipeline.shaderStages.size(), reinterpret_cast<VkShaderStageFlagBits*>(pipeline.shaderStages.data()), pipeline.bojects.data());
 		xy2d_shader_bind_uniforms(cmdbuffer, pipeline, uniforms);
 			for(glm::ivec3 groupSize : dispatches)
 				vkCmdDispatch(cmdbuffer.cmdbuffer, groupSize.x, groupSize.y, groupSize.z);
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
 	}
 	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
