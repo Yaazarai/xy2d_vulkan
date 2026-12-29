@@ -2,6 +2,10 @@
 #ifndef __XY2D_ENGINE
 #define __XY2D_ENGINE
 	#define XY2D_VALIDATION defined(_DEBUG)
+	#define XY2D_ENGINE_VERSION VK_API_VERSION_1_4
+	#define XY2D_ENGINE_NAME "XY2D_ENGINE"
+	#include <vulkan/vulkan.h>
+	#include <vulkan/utility/vk_format_utils.h>
 	
 	#define GLM_FORCE_RADIANS
 	#define GLM_FORCE_LEFT_HANDED
@@ -20,19 +24,9 @@
 	#define VMA_RECORDING_ENABLED (!XY2D_VALIDATION)
 	#include <vma/vk_mem_alloc.h>
 	
-	#define VK_LAYER_KHRONOS_EXTENSION_NAME "VK_LAYER_KHRONOS_validation"
-	#define XY2D_ENGINE_VERSION VK_API_VERSION_1_4
-	#define XY2D_ENGINE_NAME "XY2D_ENGINE"
-	#include <vulkan/vulkan.h>
-	#include <vulkan/utility/vk_format_utils.h>
-	
-	#ifndef XY2D_BUFFERED_IMAGES
+	#ifndef XY2D_DEFAULT_SETTINGS
 		#define XY2D_BUFFERED_IMAGES 3U
-	#endif
-	#ifndef XY2D_CMDBUFFER_COUNT
 		#define XY2D_CMDBUFFER_COUNT 64U
-	#endif
-	#ifndef XY2D_TIMESTAMPS_COUNT
 		#define XY2D_TIMESTAMPS_COUNT 256U
 	#endif
 	
@@ -43,6 +37,32 @@
 	#include <vector>
 	#include <functional>
 	#include <utility>
+	
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+	template<typename... A>
+	struct xy2d_callback {
+		size_t hash;
+		std::function<void(A...)> bound;
+	};
+	
+	template<typename... A>
+	struct xy2d_invoker {
+		std::vector<xy2d_callback<A...>> callbacks;
+	};
+	
+	template<typename... A>
+	xy2d_callback<A...> xy2d_callback_create(void (*func)(A...)) { return { .hash = std::function<void(A...)>(func).target_type().hash_code(), .bound = func }; }
+	
+	template<typename... A>
+	void xy2d_callback_invoke(xy2d_callback<A...>& callback, A... args) { callback.bound(static_cast<A&&>(args)...); }
+	
+	template<typename... A>
+	void xy2d_invoker_hook(xy2d_invoker<A...>& invoker, const xy2d_callback<A...> cb) { invoker.callbacks.push_back(cb); }
+	
+	template<typename... A>
+	void xy2d_invoker_invoke(xy2d_invoker<A...>& invk, A... args) { for (auto& cb : invk.callbacks) xy2d_callback_invoke<A...>(cb, static_cast<A&&>(args)...); }
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -101,8 +121,6 @@
 		SDL_Window* handle = VK_NULL_HANDLE;
 		std::atomic_uint32_t width = 0;
 		std::atomic_uint32_t height = 0;
-		std::atomic_uint32_t minWidth = 640U;
-		std::atomic_uint32_t minHeight = 480U;
 		std::atomic_uint32_t openState = VK_TRUE;
 	} window;
 	
@@ -114,21 +132,15 @@
 	uint32_t xy2d_window_get_width() { return window.width.load(std::memory_order_relaxed); }
 	uint32_t xy2d_window_get_height() { return window.height.load(std::memory_order_relaxed); }
 	bool     xy2d_window_set_size(uint32_t w, uint32_t h) { return SDL_SetWindowSize(window.handle, w, h); }
-	
-	static void SDL_AppQuit(void* appstate, SDL_AppResult result) {
-		xy2d_window_quit(appstate, result);
-		SDL_DestroyWindow(window.handle);
-	}
+	static SDL_AppResult SDL_AppIterate(void* appstate) { return SDL_APP_CONTINUE; }
+	static void SDL_AppQuit(void* appstate, SDL_AppResult result) { xy2d_window_quit(appstate, result); }
 	
 	static SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
 		SDL_SetAppMetadata("xy2d engine (SDL3)", "1.0", VK_NULL_HANDLE);
 		if (!SDL_Init(SDL_INIT_VIDEO)) return SDL_APP_FAILURE;
 		
-		window.width.store((xy2d_window_get_width() > 0U)? xy2d_window_get_width() : 640U, std::memory_order_relaxed);
-		window.height.store((xy2d_window_get_height() > 0U)? xy2d_window_get_height() : 480U, std::memory_order_relaxed);
-		window.handle = SDL_CreateWindow("xy2d engine", window.width, window.height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
-		
-		SDL_SetWindowMinimumSize(window.handle, window.minWidth, window.minHeight);
+		window.handle = SDL_CreateWindow("xy2d engine", 640U, 480U, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+		SDL_SetWindowMinimumSize(window.handle, 640U, 480U);
 		xy2d_window_init();
 		return (window.handle != VK_NULL_HANDLE)? SDL_APP_CONTINUE : SDL_APP_FAILURE;
 	}
@@ -141,37 +153,8 @@
 		SDL_GetWindowSizeInPixels(window.handle, &width, &height);
 		window.width.store(static_cast<uint32_t>(width), std::memory_order_relaxed);
 		window.height.store(static_cast<uint32_t>(height), std::memory_order_relaxed);
-		const bool* keystates = SDL_GetKeyboardState(VK_NULL_HANDLE);
-		return xy2d_window_event(appstate, event, result, keystates);
+		return xy2d_window_event(appstate, event, result, SDL_GetKeyboardState(VK_NULL_HANDLE));
 	}
-	
-	static SDL_AppResult SDL_AppIterate(void* appstate) { return SDL_APP_CONTINUE; }
-	
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	
-	template<typename... A>
-	struct xy2d_callback {
-		size_t hash;
-		std::function<void(A...)> bound;
-	};
-	
-	template<typename... A>
-	struct xy2d_invoker {
-		std::vector<xy2d_callback<A...>> callbacks;
-	};
-	
-	template<typename... A>
-	xy2d_callback<A...> xy2d_callback_create(void (*func)(A...)) { return { .hash = std::function<void(A...)>(func).target_type().hash_code(), .bound = func }; }
-	
-	template<typename... A>
-	void xy2d_callback_invoke(xy2d_callback<A...>& callback, A... args) { callback.bound(static_cast<A&&>(args)...); }
-	
-	template<typename... A>
-	void xy2d_invoker_hook(xy2d_invoker<A...>& invoker, const xy2d_callback<A...> cb) { invoker.callbacks.push_back(cb); }
-	
-	template<typename... A>
-	void xy2d_invoker_invoke(xy2d_invoker<A...>& invk, A... args) { for (auto& cb : invk.callbacks) xy2d_callback_invoke<A...>(cb, static_cast<A&&>(args)...); }
 	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -198,7 +181,6 @@
 		VkSurfaceKHR surface = VK_NULL_HANDLE;
 		VkPhysicalDeviceProperties2 properties = {};
 		uint32_t queueFamily = 0U;
-		float_t queuePriority = 1.0f;
 		VkResult initialized = VK_ERROR_INITIALIZATION_FAILED;
 	};
 	
@@ -218,7 +200,7 @@
 		std::vector<const char*> instanceExtensions = std::vector<const char*>( extensions, extensions + extensionCount);
 		instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		
-		const char* validationLayers[] = { VK_LAYER_KHRONOS_EXTENSION_NAME };
+		const char* validationLayers[] = { "VK_LAYER_KHRONOS_validation" };
 		VkApplicationInfo applicationCreateInfo = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pEngineName = XY2D_ENGINE_NAME, .engineVersion = XY2D_ENGINE_VERSION, .pApplicationName = XY2D_ENGINE_NAME, .applicationVersion = XY2D_ENGINE_VERSION, .apiVersion = XY2D_ENGINE_VERSION };
 		VkInstanceCreateInfo createInfo = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &applicationCreateInfo, .enabledLayerCount = 1U, .ppEnabledLayerNames = validationLayers, .enabledExtensionCount = static_cast<uint32_t>(instanceExtensions.size()), .ppEnabledExtensionNames = instanceExtensions.data() };
 		VkResult result = vkCreateInstance(&createInfo, VK_NULL_HANDLE, &vkdevice.instance);
@@ -260,6 +242,7 @@
 		vkdevice.properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
 		vkGetPhysicalDeviceProperties2(vkdevice.physical, &vkdevice.properties);
 		
+		float_t queuePriority = 1.0f;
 		VkPhysicalDeviceFeatures physicalDeviceFeatures = {};
 		VkPhysicalDeviceHostQueryResetFeatures hostQueryResetFeatures = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES, .hostQueryReset = VK_TRUE };
 		VkPhysicalDeviceDynamicRenderingFeatures dynamicRenderingCreateInfo = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, .dynamicRendering = VK_TRUE, .pNext = &hostQueryResetFeatures };
@@ -268,7 +251,7 @@
 		VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dynamicFeautures3 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT, .extendedDynamicState3DepthClampEnable = VK_TRUE, .extendedDynamicState3PolygonMode = VK_TRUE, .extendedDynamicState3RasterizationSamples = VK_TRUE, .extendedDynamicState3SampleMask = VK_TRUE, .extendedDynamicState3AlphaToOneEnable = VK_TRUE, .extendedDynamicState3ColorBlendEnable = VK_TRUE, .extendedDynamicState3ColorBlendEquation = VK_TRUE, .pNext = &dynamicFeautures2 };
 		VkPhysicalDeviceShaderObjectFeaturesEXT shaderObjectFeatures = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_OBJECT_FEATURES_EXT, .shaderObject = VK_TRUE, .pNext = &dynamicFeautures3 };
 		VkPhysicalDeviceSynchronization2Features enableSync2Features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES, .synchronization2 = VK_TRUE, .pNext = &shaderObjectFeatures };
-		VkDeviceQueueCreateInfo queueCreateInfo = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = vkdevice.queueFamily, .queueCount = 1U, .pQueuePriorities = &vkdevice.queuePriority };
+		VkDeviceQueueCreateInfo queueCreateInfo = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = vkdevice.queueFamily, .queueCount = 1U, .pQueuePriorities = &queuePriority };
 		
 		VkDeviceCreateInfo deviceCreateInfo = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1U, .pQueueCreateInfos = &queueCreateInfo, .enabledExtensionCount = static_cast<uint32_t>(sizeof(deviceExtensions) / sizeof(deviceExtensions[0])), .ppEnabledExtensionNames = deviceExtensions, .pEnabledFeatures = &physicalDeviceFeatures, .pNext = &enableSync2Features };
 		VkResult result = vkCreateDevice(vkdevice.physical, &deviceCreateInfo, VK_NULL_HANDLE, &vkdevice.logical);
@@ -305,8 +288,8 @@
 		VmaAllocation memory = VK_NULL_HANDLE;
 		VkBuffer buffer = VK_NULL_HANDLE;
 		VkImage image = VK_NULL_HANDLE;
-		VkImageView view = VK_NULL_HANDLE;
 		VkSampler sampler = VK_NULL_HANDLE;
+		VkImageView view = VK_NULL_HANDLE;
 		
 		VmaAllocationInfo description;
 		VkExtent2D length;
@@ -320,8 +303,7 @@
 	};
 	
 	VkColorComponentFlags xy2d_gpualloc_colorflags(VkFormat format) {
-		return (vkuFormatHasRed(format) ? VK_COLOR_COMPONENT_R_BIT : 0) | (vkuFormatHasGreen(format) ? VK_COLOR_COMPONENT_G_BIT : 0)
-		| (vkuFormatHasBlue(format)  ? VK_COLOR_COMPONENT_B_BIT : 0) | (vkuFormatHasAlpha(format) ? VK_COLOR_COMPONENT_A_BIT : 0);
+		return (vkuFormatHasRed(format) ? VK_COLOR_COMPONENT_R_BIT : 0) | (vkuFormatHasGreen(format) ? VK_COLOR_COMPONENT_G_BIT : 0) | (vkuFormatHasBlue(format)  ? VK_COLOR_COMPONENT_B_BIT : 0) | (vkuFormatHasAlpha(format) ? VK_COLOR_COMPONENT_A_BIT : 0);
 	}
 	
 	void xy2d_gpualloc_destroy(xy2d_gpualloc& gpualloc) {
@@ -414,7 +396,6 @@
 		std::vector<xy2d_shader> shaders;
 		std::vector<VkShaderEXT> bojects;
 		std::vector<XY2D_SHADER_STAGE> shaderStages;
-		VkResult initialized = VK_ERROR_INITIALIZATION_FAILED;
 	};
 	
 	void xy2d_shaderpipe_destroy(xy2d_shaderpipe& shaderpipe) {
@@ -427,7 +408,7 @@
 	}
 	
 	xy2d_shaderpipe xy2d_shaderpipe_create(xy2d_device& vkdevice, std::vector<xy2d_shader> shaders, uint32_t stageBufferSize = 0U, uint32_t vertexBufferSize = 0U, uint32_t uniformBufferSize = 0U) {
-		xy2d_shaderpipe shaderpipe = { .vkdevice = &vkdevice, .shaders = shaders, .initialized = VK_SUCCESS };
+		xy2d_shaderpipe shaderpipe = { .vkdevice = &vkdevice, .shaders = shaders };
 		std::vector<VkDescriptorSetLayoutBinding> pbindings;
 		for(glm::uint32_t bindings = 0, i = 0; i < static_cast<glm::uint32_t>(shaderpipe.shaders.size()); i++)
 			for(glm::uint32_t j = 0; j < static_cast<glm::uint32_t>(shaderpipe.shaders[i].uniforms.size()); j++)
@@ -526,7 +507,6 @@
 	};
 	
 	struct xy2d_cmdbuffer {
-		xy2d_device* vkdevice = VK_NULL_HANDLE;
 		VkQueryPool timestampQueryPool = VK_NULL_HANDLE;
 		VkCommandBuffer cmdbuffer = VK_NULL_HANDLE;
 		uint32_t timestampQueryIndex = 0U;
@@ -706,12 +686,11 @@
 		xy2d_invoker<> hotReloadEvent = {};
 		
 		std::vector<VkCommandBuffer> commandBuffers = std::vector<VkCommandBuffer>(XY2D_CMDBUFFER_COUNT);
-		std::vector<glm::float64_t> frameTimeStamps;
 		VkCommandPool commandPool = VK_NULL_HANDLE;
+		std::vector<glm::float64_t> frameTimeStamps;
 		VkQueryPool timestampQueryPool = VK_FALSE;
 		std::vector<xy2d_gpualloc> swapChainImages = std::vector<xy2d_gpualloc>(XY2D_BUFFERED_IMAGES);
 		VkSwapchainKHR swapChain = VK_NULL_HANDLE;
-		uint32_t swapChainAcquiredIndex = 0U;
 		std::vector<VkSemaphore> swapChainPresented = std::vector<VkSemaphore>(XY2D_BUFFERED_IMAGES);
 		VkFence swapChainAcquired = VK_NULL_HANDLE;
 		VkFence swapChainFinished = VK_NULL_HANDLE;
@@ -767,41 +746,42 @@
 		
 		xy2d_invoker_invoke<VkExtent2D>(renderer.resizeEvent, { width, height });
 		
-		if (renderer.swapChainAcquired != VK_NULL_HANDLE) vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainAcquired, VK_NULL_HANDLE);
+		vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainAcquired, VK_NULL_HANDLE);
 		VkFenceCreateInfo unsignaledFenceCreateInfo = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = static_cast<VkFenceCreateFlags>(VK_FALSE) };
 		vkCreateFence(renderer.vkdevice->logical, &unsignaledFenceCreateInfo, VK_NULL_HANDLE, &renderer.swapChainAcquired);
 		
-		if (renderer.swapChainFinished != VK_NULL_HANDLE) vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainFinished, VK_NULL_HANDLE);
+		vkDestroyFence(renderer.vkdevice->logical, renderer.swapChainFinished, VK_NULL_HANDLE);
 		VkFenceCreateInfo signaledFenceCreateInfo = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = static_cast<VkFenceCreateFlags>(VK_TRUE) };
 		vkCreateFence(renderer.vkdevice->logical, &signaledFenceCreateInfo, VK_NULL_HANDLE, &renderer.swapChainFinished);
 		return result;
 	}
 	
 	VkResult xy2d_renderer_frame_present(xy2d_renderer& renderer) {
-		VkResult result = vkAcquireNextImageKHR(renderer.vkdevice->logical, renderer.swapChain, UINT64_MAX, VK_NULL_HANDLE, renderer.swapChainAcquired, &renderer.swapChainAcquiredIndex);
+		uint32_t swapChainAcquiredIndex = 0U;
+		VkResult result = vkAcquireNextImageKHR(renderer.vkdevice->logical, renderer.swapChain, UINT64_MAX, VK_NULL_HANDLE, renderer.swapChainAcquired, &swapChainAcquiredIndex);
 		if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
 			return xy2d_renderer_swapchain(renderer);
 		
 		vkWaitForFences(renderer.vkdevice->logical, 1U, &renderer.swapChainAcquired, VK_TRUE, UINT64_MAX);
 		vkResetFences(renderer.vkdevice->logical, 1U, &renderer.swapChainAcquired);
-			vkResetCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex], 0U);
+			vkResetCommandBuffer(renderer.commandBuffers[swapChainAcquiredIndex], 0U);
 			VkCommandBufferBeginInfo commandBufferBeginInfo = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT };
-			vkBeginCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex], &commandBufferBeginInfo);
-				xy2d_cmdbuffer cmdbuffer = { .vkdevice = renderer.vkdevice, .cmdbuffer = renderer.commandBuffers[renderer.swapChainAcquiredIndex], .timestampQueryPool = renderer.timestampQueryPool };
+			vkBeginCommandBuffer(renderer.commandBuffers[swapChainAcquiredIndex], &commandBufferBeginInfo);
+				xy2d_cmdbuffer cmdbuffer = { .cmdbuffer = renderer.commandBuffers[swapChainAcquiredIndex], .timestampQueryPool = renderer.timestampQueryPool };
 				xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-				xy2d_invoker_invoke<xy2d_cmdbuffer&, xy2d_gpualloc&>(renderer.renderEvent, cmdbuffer, renderer.swapChainImages[renderer.swapChainAcquiredIndex]);
-				xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::PRESENT, XY2D_ACCESSSTAGES::PRESENT, { &renderer.swapChainImages[renderer.swapChainAcquiredIndex] }, XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR);
+				xy2d_invoker_invoke<xy2d_cmdbuffer&, xy2d_gpualloc&>(renderer.renderEvent, cmdbuffer, renderer.swapChainImages[swapChainAcquiredIndex]);
+				xy2d_cmdbuffer_barrier(cmdbuffer, XY2D_PIPELINESTAGES::PRESENT, XY2D_ACCESSSTAGES::PRESENT, { &renderer.swapChainImages[swapChainAcquiredIndex] }, XY2D_GPUALLOC_LAYOUT::PRESENT_SRCKHR);
 				xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-			vkEndCommandBuffer(renderer.commandBuffers[renderer.swapChainAcquiredIndex]);
+			vkEndCommandBuffer(renderer.commandBuffers[swapChainAcquiredIndex]);
 		vkWaitForFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished, VK_TRUE, UINT64_MAX);
 		vkResetFences(renderer.vkdevice->logical, 1U, &renderer.swapChainFinished);
 		
 		#if XY2D_VALIDATION
 			renderer.frameTimeStamps.clear();
 			std::vector<VkDeviceSize> timestamps(cmdbuffer.timestampQueryIndex);
-			vkGetQueryPoolResults(cmdbuffer.vkdevice->logical, cmdbuffer.timestampQueryPool, 0, timestamps.size(), timestamps.size() * sizeof(VkDeviceSize), timestamps.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT);
+			vkGetQueryPoolResults(renderer.vkdevice->logical, cmdbuffer.timestampQueryPool, 0, timestamps.size(), timestamps.size() * sizeof(VkDeviceSize), timestamps.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT);
 			for(int i = 0; i < cmdbuffer.timestampQueryIndex; i ++)
-				renderer.frameTimeStamps.push_back(double(timestamps[i]) * (double(cmdbuffer.vkdevice->properties.properties.limits.timestampPeriod) / 1000000.0));
+				renderer.frameTimeStamps.push_back(double(timestamps[i]) * (double(renderer.vkdevice->properties.properties.limits.timestampPeriod) / 1000000.0));
 			vkResetQueryPool(renderer.vkdevice->logical, renderer.timestampQueryPool, 0, XY2D_TIMESTAMPS_COUNT);
 		#endif
 		
@@ -811,10 +791,10 @@
 			return xy2d_renderer_swapchain(renderer);
 		}
 		
-		VkCommandBufferSubmitInfo cmdBufferSubmitInfo = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = renderer.commandBuffers[renderer.swapChainAcquiredIndex] };
-		VkSemaphoreSubmitInfo signalSemaphoreInfo = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .semaphore = renderer.swapChainPresented[renderer.swapChainAcquiredIndex] };
+		VkCommandBufferSubmitInfo cmdBufferSubmitInfo = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = renderer.commandBuffers[swapChainAcquiredIndex] };
+		VkSemaphoreSubmitInfo signalSemaphoreInfo = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .semaphore = renderer.swapChainPresented[swapChainAcquiredIndex] };
 		VkSubmitInfo2 queueSubmitInfo = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1U, .signalSemaphoreInfoCount = 1U, .waitSemaphoreInfoCount = 0U, .pCommandBufferInfos = &cmdBufferSubmitInfo, .pSignalSemaphoreInfos = &signalSemaphoreInfo };
-		VkPresentInfoKHR presentInfo = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .swapchainCount = 1U, .waitSemaphoreCount = 1U, .pImageIndices = &renderer.swapChainAcquiredIndex, .pSwapchains = &renderer.swapChain, .pWaitSemaphores = &renderer.swapChainPresented[renderer.swapChainAcquiredIndex] };
+		VkPresentInfoKHR presentInfo = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .swapchainCount = 1U, .waitSemaphoreCount = 1U, .pImageIndices = &swapChainAcquiredIndex, .pSwapchains = &renderer.swapChain, .pWaitSemaphores = &renderer.swapChainPresented[swapChainAcquiredIndex] };
 		vkQueueSubmit2(renderer.vkdevice->renderQueue, 1U, &queueSubmitInfo, renderer.swapChainFinished);
 		return vkQueuePresentKHR(renderer.vkdevice->renderQueue, &presentInfo);
 	}
