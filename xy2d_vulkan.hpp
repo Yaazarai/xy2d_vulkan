@@ -184,7 +184,7 @@
 		VkResult initialized = VK_ERROR_INITIALIZATION_FAILED;
 	};
 	
-	VkResult xy2d_device_waitidle(xy2d_device device) { return vkDeviceWaitIdle(device.logical); }
+	VkResult xy2d_device_waitidle(xy2d_device& device) { return vkDeviceWaitIdle(device.logical); }
 	
 	void xy2d_device_destroy(xy2d_device& vkdevice) {
 		if (vkdevice.allocator != VK_NULL_HANDLE) vmaDestroyAllocator(vkdevice.allocator);
@@ -262,8 +262,7 @@
 	}
 	
 	xy2d_device xy2d_device_create() {
-		xy2d_device vkdevice = {};
-		vkdevice.initialized = xy2d_device_instance(vkdevice);
+		xy2d_device vkdevice = { .initialized = xy2d_device_instance(vkdevice) };
 		vkdevice.initialized = (vkdevice.initialized == VK_SUCCESS)? xy2d_device_logical(vkdevice) : vkdevice.initialized;
 		vkdevice.initialized = (vkdevice.initialized == VK_SUCCESS)? xy2d_device_render_callbacks(vkdevice.instance) : vkdevice.initialized;
 		vkGetDeviceQueue(vkdevice.logical, vkdevice.queueFamily, 0, &vkdevice.renderQueue);
@@ -274,13 +273,11 @@
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	enum class XY2D_GPUALLOC_LAYOUT {
-		UNINITIALIZED = VK_IMAGE_LAYOUT_UNDEFINED,
-		GENERAL = VK_IMAGE_LAYOUT_GENERAL,
-		PRESENT_SRCKHR = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+		UNINITIALIZED = VK_IMAGE_LAYOUT_UNDEFINED, GENERAL = VK_IMAGE_LAYOUT_GENERAL, PRESENT_SRCKHR = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 	};
 	
 	enum class XY2D_GPUALLOC_TYPE {
-		VERTEX, UNIFORM, STAGING, SWAPCHAIN, ATTACHMENT, STORAGE
+		VERTEX, UNIFORM, STAGING, SWAPCHAIN, ATTACHMENT, STORAGE_BUFFER, STORAGE_IMAGE
 	};
 	
 	struct xy2d_gpualloc {
@@ -307,7 +304,7 @@
 	}
 	
 	void xy2d_gpualloc_destroy(xy2d_gpualloc& gpualloc) {
-		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
+		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING || gpualloc.type == XY2D_GPUALLOC_TYPE::STORAGE_BUFFER) {
 			if (gpualloc.memory != VK_NULL_HANDLE)
 				vmaDestroyBuffer(gpualloc.vkdevice->allocator, gpualloc.buffer, gpualloc.memory);
 		} else {
@@ -320,12 +317,13 @@
 	
 	xy2d_gpualloc xy2d_gpualloc_create(xy2d_device& vkdevice, XY2D_GPUALLOC_TYPE allocType, VkExtent2D length, VkBool32 lerpFilter = false, VkFormat rgbaFormat = VK_FORMAT_R16G16B16A16_UNORM, VkSamplerAddressMode addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VkImage imageSource = VK_NULL_HANDLE) {
 		xy2d_gpualloc gpualloc = { .vkdevice = &vkdevice, .type = allocType, .length = length, .rgbaFormat = rgbaFormat, .addressMode = addressMode, .lerpFilter = lerpFilter, .image = imageSource };
-		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING) {
+		if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX || gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM || gpualloc.type == XY2D_GPUALLOC_TYPE::STAGING || gpualloc.type == XY2D_GPUALLOC_TYPE::STORAGE_BUFFER) {
 			VmaAllocationCreateFlags flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 			VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 			
 			if (gpualloc.type == XY2D_GPUALLOC_TYPE::VERTEX) { usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; flags = 0x00000000U; }
 			if (gpualloc.type == XY2D_GPUALLOC_TYPE::UNIFORM) { usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; flags = 0x00000000U; }
+			if (gpualloc.type == XY2D_GPUALLOC_TYPE::STORAGE_BUFFER) { usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT; flags = 0x00000000U; }
 			
 			VkBufferCreateInfo bufCreateInfo = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = gpualloc.length.width, .usage = usage };
 			VmaAllocationCreateInfo allocCreateInfo { .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST, .flags = flags };
@@ -366,10 +364,10 @@
 	};
 	
 	enum class XY2D_SHADER_UNIFORM {
-		UBO     = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-		SSBO    = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-		IMAGE2D = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-		SAMPLER = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+		UBO = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+		SSBO = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+		UIO = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+		SSIO = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
 	};
 	
 	struct xy2d_shader {
@@ -381,11 +379,9 @@
 	
 	xy2d_shader xy2d_shader_create(std::string filePath, XY2D_SHADER_STAGE shaderStage, std::vector<XY2D_SHADER_UNIFORM> uniforms = {}) {
 		std::ifstream file(filePath, std::ios::ate | std::ios::binary);
-		xy2d_shader shader = { .shaderStage = (file.is_open())? shaderStage : XY2D_SHADER_STAGE::INVALID, .uniforms = uniforms, .filePath = filePath };
-		shader.spirvCode.resize(static_cast<size_t>(file.tellg()) / sizeof(glm::uint32_t));
-		if (shader.shaderStage != XY2D_SHADER_STAGE::INVALID)
-			file.seekg(0).read(reinterpret_cast<char*>(shader.spirvCode.data()), shader.spirvCode.size() * sizeof(glm::uint32_t));
-		return shader;
+		std::vector<glm::uint32_t> spirvCode (static_cast<size_t>(file.tellg()) / sizeof(glm::uint32_t));
+		file.seekg(0).read(reinterpret_cast<char*>(spirvCode.data()), spirvCode.size() * sizeof(glm::uint32_t));
+		return { .shaderStage = (file.is_open())? shaderStage : XY2D_SHADER_STAGE::INVALID, .spirvCode = spirvCode, .uniforms = uniforms, .filePath = filePath };
 	}
 	
 	struct xy2d_shaderpipe {
@@ -551,7 +547,8 @@
 			VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 			
 			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::ATTACHMENT) descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::STORAGE) descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::STORAGE_IMAGE) descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			if (uniforms[binding]->type == XY2D_GPUALLOC_TYPE::STORAGE_BUFFER) descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			
 			VkWriteDescriptorSet writeDescriptorSet = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .pBufferInfo = &bufferDescriptor, .pImageInfo = &imageDescriptor, .dstBinding = static_cast<uint32_t>(binding), .descriptorType = descriptorType, .descriptorCount = 1U };
 			VkPipelineBindPoint bindPoint = (pipeline.shaderStages[0] == XY2D_SHADER_STAGE::COMPUTE)? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -573,9 +570,7 @@
 		void* stagedOffset = static_cast<int8_t*>(stagingBuffer.description.pMappedData) + offsetOfData;
 		SDL_memcpy(stagedOffset, dataPointer, sizeOfData);
 		
-		VkBufferImageCopy copyRegion = {};
-		copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-		copyRegion.imageSubresource.layerCount = 1;
+		VkBufferImageCopy copyRegion = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 } };
 		copyRegion.imageOffset = { .x = static_cast<int32_t>(xpos), .y = static_cast<int32_t>(ypos), .z = 0 };
 		copyRegion.imageExtent = { .width = width, .height = height, .depth = 1U };
 		copyRegion.bufferOffset = static_cast<VkDeviceSize>(offsetOfData);
@@ -588,7 +583,7 @@
 		size_t stagingOffset = 0;
 		for(xy2d_transfer tr : transferCalls) {
 			xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
-			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE) {
+			if (tr.allocation->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || tr.allocation->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || tr.allocation->type == XY2D_GPUALLOC_TYPE::STORAGE_IMAGE) {
 				xy2d_transfer_image(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length, tr.xpos, tr.ypos, tr.width, tr.height);
 			} else {
 				xy2d_transfer_buffer(cmdbuffer, pipeline.stagingBuffer, stagingOffset, *tr.allocation, tr.datapointer, tr.length);
@@ -600,7 +595,7 @@
 	void xy2d_shaderpass(xy2d_cmdbuffer& cmdbuffer, xy2d_shaderpipe& pipeline, std::vector<xy2d_gpualloc*> uniforms, std::vector<glm::ivec3> dispatchOrDrawCalls, std::vector<xy2d_gpualloc*> imageTargets = {}, glm::ivec4 xywh = { 0U, 0U, 0U, 0U }, xy2d_renderstate renderState = xy2d_renderstate()) {
 		std::vector<xy2d_gpualloc*> imageBarriers;
 		for(xy2d_gpualloc* un : uniforms)
-			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE)
+			if (un->type == XY2D_GPUALLOC_TYPE::ATTACHMENT || un->type == XY2D_GPUALLOC_TYPE::SWAPCHAIN || un->type == XY2D_GPUALLOC_TYPE::STORAGE_IMAGE)
 				imageBarriers.push_back(un);
 		
 		xy2d_cmdbuffer_timestamps_inject(cmdbuffer);
